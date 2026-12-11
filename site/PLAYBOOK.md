@@ -181,7 +181,7 @@ Each new site meets every line, or says in its pull request why a line doesn't a
 - A reference generated from the Swift sources themselves (24 recipes with options and long-input
   handling, 15 MCP tools with required arguments, integration tools, every `afm --help` line, the
   API's routes and models, environment variables), filterable by kind.
-- A diagram for every band (surfaces, Claude handoff, structured output, long messages, speed,
+- Eight animated diagrams, one per story band (surfaces, Claude handoff, structured output, long messages, speed,
   terminal, API guards, switchboard), each with its own phone layout.
 - `--previews` renders every diagram's still frame, and the renderer falls back to librsvg through
   `ctypes` when `rsvg-convert` isn't installed.
