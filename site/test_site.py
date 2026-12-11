@@ -355,7 +355,7 @@ class Site(unittest.TestCase):
             text = f.read_text()
             self.assertNotRegex(text, r"TODO|FIXME|lorem|ipsum|\*\*\w", str(f))
             if f.suffix == ".html":
-                self.assertNotIn("](", re.sub(r"<script.*?</script>", "", text, flags=re.S), f"{f}: unrendered Markdown link")
+                self.assertNotIn("](", parse(f).visible(), f"{f}: unrendered Markdown link")
 
     def test_markdown_rendered(self):
         visible = self.pages["index.html"].visible()

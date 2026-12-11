@@ -733,7 +733,7 @@ def landing(readme: str, ver: str, today: str) -> str:
     api_supports = para(api, "It supports `stream`")
     api_guard_intro = para(api, "The server listens only on")
     api_guards = bullets(api)
-    api_token = para(api, "Any program running as you")
+    api_callers_par = para(api, "Any program running as you")
 
     integ = section(readme, "Integrations")
     integ_intro = para(integ, "Integrations connect AFM Studio")
@@ -970,7 +970,7 @@ def landing(readme: str, ver: str, today: str) -> str:
 <h3 class="sub">{inline(api_guard_intro.rstrip(":") + ".")}</h3>
 {guard_art}
 <ol class="notes">{guard_notes}</ol>
-<p class="what">{inline(api_token)}</p>
+<p class="what">{inline(api_callers_par)}</p>
 {pre(api_code[2])}
 </div>
 </section>
