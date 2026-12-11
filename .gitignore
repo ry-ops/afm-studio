@@ -13,3 +13,8 @@ secrets.*
 *.key
 *.pem
 .anthropic*
+
+# The GitHub Pages site builds here (python3 site/build.py)
+_site/
+_previews/
+__pycache__/
