@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import json
 import re
 import shutil
@@ -428,6 +429,16 @@ class Site(unittest.TestCase):
         for var in set(re.findall(r"var\(--([\w-]+)\)", block)):
             self.assertIn("--" + var, art.LIGHT, var)
 
+
+    def test_footer_about_is_plain(self):
+        """The footer's about text names Ryan and reads for people who don't write code."""
+        about = (self.out / "index.html").read_text().split('<div class="me">', 1)[1].split("</div>", 1)[0]
+        text = html.unescape(re.sub(r"<[^>]+>", "", about))
+        self.assertIn("Hi, I'm Ryan", text)
+        self.assertIn("ry-ops.dev", text)
+        self.assertIn("free for anyone to use under the MIT license", text)
+        for word in ("push", "main", "drift", "repository", "repo", "README", "firmware", "commit", "deploy", "in the open", "registry", "fork"):
+            self.assertNotRegex(text, rf"\b{re.escape(word)}\b", f"footer about uses jargon: {word!r}")
 
 class Workflow(unittest.TestCase):
     def test_pages_workflow(self):
