@@ -16,7 +16,7 @@ let package = Package(
     ],
     dependencies: [
         // The in-app terminal. MIT, pinned to an exact release.
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.5"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6"),
     ],
     targets: [
         .target(name: "AFMKit", swiftSettings: v5),
