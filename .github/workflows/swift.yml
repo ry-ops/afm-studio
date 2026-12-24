@@ -1,0 +1,42 @@
+# Builds everything, runs the offline self-test and packages the app, on every pull request and push to main.
+# The xcode-27 runner is macOS 27 with the macOS 27 SDK. Apple Intelligence isn't available there, so the
+# self-test skips its live model check: run `swift run afm-selftest` on a Mac for that.
+name: Swift
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show versions
+        run: |
+          sw_vers
+          swift --version
+          xcrun --show-sdk-version
+      - name: Build
+        run: swift build
+      - name: Self-test
+        run: swift run --skip-build afm-selftest --offline
+      - name: Package the app
+        run: bash scripts/build-app.sh
+      - name: Check the packaged app
+        run: |
+          codesign --verify --deep --strict "build/AFM Studio.app"
+          "build/AFM Studio.app/Contents/Helpers/afm" version
