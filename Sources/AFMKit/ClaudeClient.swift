@@ -9,13 +9,16 @@ public struct ClaudeModel: Identifiable, Hashable, Sendable {
     public let supportsFallbacks: Bool
 
     public static let all: [ClaudeModel] = [
+        ClaudeModel(id: "claude-opus-5-6", name: "Claude Opus 5.6", inputPerMTok: 4, outputPerMTok: 20, supportsFallbacks: true),
+        ClaudeModel(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", inputPerMTok: 2, outputPerMTok: 10, supportsFallbacks: true),
+        ClaudeModel(id: "claude-fable-5-2", name: "Claude Fable 5.2", inputPerMTok: 8, outputPerMTok: 40, supportsFallbacks: true),
         ClaudeModel(id: "claude-opus-5-5", name: "Claude Opus 5.5", inputPerMTok: 4, outputPerMTok: 20, supportsFallbacks: true),
         ClaudeModel(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", inputPerMTok: 2, outputPerMTok: 10, supportsFallbacks: true),
         ClaudeModel(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", inputPerMTok: 0.10, outputPerMTok: 0.50, supportsFallbacks: false),
         ClaudeModel(id: "claude-fable-5-1", name: "Claude Fable 5.1", inputPerMTok: 10, outputPerMTok: 50, supportsFallbacks: true),
     ]
     public static let defaultID = "claude-opus-5-5"
-    public static func find(_ id: String) -> ClaudeModel { all.first { $0.id == id } ?? all[0] }
+    public static func find(_ id: String) -> ClaudeModel { all.first { $0.id == id } ?? all.first { $0.id == defaultID }! }
 }
 
 public struct ClaudeResult: Sendable, Equatable {

@@ -14,7 +14,7 @@ let claudeHelp = """
   afm claude unhook              Remove those registrations
   afm claude status              Key, model and MCP registration status
 
-  --model ID     claude-opus-5-5 (default), claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-1
+  --model ID     claude-opus-5-5 (default), claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2
   --effort E     low, medium (default), high, xhigh, max
 """
 

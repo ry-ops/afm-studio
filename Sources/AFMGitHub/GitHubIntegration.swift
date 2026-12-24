@@ -19,6 +19,8 @@ public struct GitHubIntegration: AFMIntegration {
         writes: .draftsOnly,
         dataNote: "Repo lists and your blog setup are saved on this Mac. Reading and drafting happen on device; nothing is posted, labeled or committed for you.")
 
+    public let readsPrivateData = true
+
     public var recipes: [Recipe] { GitHubRecipes.all }
 
     public func fetch(_ source: RecipeSource, values: [String: String], onProgress: (@Sendable (String) -> Void)?) async throws -> SourceMaterial? {
@@ -126,7 +128,7 @@ public struct GitHubIntegration: AFMIntegration {
                             description: "Draft a pull request title and description. Give `repo_path` (a local checkout; uses its current branch against the default branch) or `ref` (an existing PR). Returns a draft and a pre-filled GitHub link; nothing is posted.",
                             properties: ["repo_path": ["type": "string", "description": "Local git checkout path"], "base": ["type": "string", "description": "Base branch (default: the repo's default branch)"], "ref": Self.ref]) { a in
                 let d: PRDraft
-                if let p = a.s("repo_path") { d = try await GitHubWorkflows.prDescription(local: try LocalRepo(path: p), base: a.s("base"), source: "mcp") }
+                if let p = a.s("repo_path") { d = try await GitHubWorkflows.prDescription(local: try LocalRepo(forClaude: p), base: a.s("base"), source: "mcp") }
                 else { d = try await GitHubWorkflows.prDescription(ref: try Self.parseRef(a), source: "mcp") }
                 var json: [String: Any] = ["title": d.title, "body": d.body]
                 if let u = d.url { json["open_pr_url"] = u.absoluteString }
@@ -135,7 +137,7 @@ public struct GitHubIntegration: AFMIntegration {
             IntegrationTool(name: "afm_github_release_notes", title: "Draft release notes",
                             description: "Draft release notes from commits since the last tag (or `from`). Give `repo_path` for a local checkout or `repo` for GitHub.",
                             properties: ["repo_path": ["type": "string"], "repo": Self.repo, "from": ["type": "string", "description": "Start tag or commit (default: latest tag)"], "to": ["type": "string", "description": "End ref (default HEAD)"]]) { a in
-                let r = try await GitHubWorkflows.releaseNotes(local: try a.s("repo_path").map { try LocalRepo(path: $0) }, slug: a.s("repo"),
+                let r = try await GitHubWorkflows.releaseNotes(local: try a.s("repo_path").map { try LocalRepo(forClaude: $0) }, slug: a.s("repo"),
                                                                from: a.s("from"), to: a.s("to") ?? "HEAD", source: "mcp")
                 return IntegrationOutput(text: r.text)
             },

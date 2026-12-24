@@ -188,11 +188,11 @@ The key is stored in your macOS login Keychain, which your login password protec
 afm claude key set           # paste the key when prompted (input is hidden), or pipe it in
 afm claude key status        # shows where the key comes from, masked
 afm claude key rm            # removes it from the Keychain
-afm claude "Review this plan" --model claude-opus-5-5 --effort high
+afm claude "Review this plan" --model claude-opus-5-6 --effort high
 afm claude compare "Explain mutexes vs semaphores"   # on-device vs Claude, with cost
 ```
 
-`ANTHROPIC_API_KEY` works as a fallback. Claude Opus 5.5 is the default model. Requests opt into server-side refusal fallbacks on the models that support them.
+`ANTHROPIC_API_KEY` works as a fallback. Claude Opus 5.5 is the default model. Claude Opus 5.6, Sonnet 5.6, Haiku 5.5 and Fable 5.2 are available too. Anthropic requires 30-day data retention for Opus 5.6 and Fable 5.2, which matters only if your organization has a zero-retention agreement. Requests opt into server-side refusal fallbacks on the models that support them.
 
 ## Integrations
 
@@ -362,9 +362,9 @@ The animations above are drawn by `scripts/make-visuals.py` from real `afm` runs
 
 **Web fetches stay on the public internet.** `fetch_url` refuses local and private addresses, and it checks every redirect too. That covers `localhost`, your home network, `.local` names and cloud metadata addresses. It also checks the address each connection actually reached, so a DNS server that answers with a public address and then a private one (DNS rebinding) gets nothing back. A page the model reads can't send it to your router or to local services. Set `AFM_FETCH_ALLOW_PRIVATE=1` if you want it to reach your own network.
 
-**Tool combinations.** A chat with both a file tool and Fetch web page on gets a warning. A file or web page with hidden instructions could make the model read a file and send it to a website in a URL. Turn on both only when you trust everything the model will read.
+**Tool combinations.** A chat with both a file tool and Fetch web page on gets a warning. A file or web page with hidden instructions could make the model read a file and send it to a website in a URL. The same goes for the GitHub integration with Fetch web page, because the model can read your private issues. Turn on both only when you trust everything the model will read.
 
-**Local git repos.** The GitHub integration only reads local checkouts. Branch, tag and commit names that look like git options, such as `--output=<file>`, are refused. Git also won't run the external diff, textconv or fsmonitor commands that a repo's own config can set.
+**Local git repos.** The GitHub integration only reads local checkouts. Claude can name only checkouts in your home folder or an `AFM_ALLOWED_PATHS` folder. Branch, tag and commit names that look like git options, such as `--output=<file>`, are refused. Git also won't run the external diff, textconv or fsmonitor commands that a repo's own config can set.
 
 **Local data.** Chats, history, recipes and settings are stored unencrypted in `~/Library/Application Support/AFMStudio`. History keeps the first 4,000 characters of each input. Turn history off in Settings, or set `AFM_NO_HISTORY=1`.
 
@@ -425,7 +425,7 @@ Sources/AFMGitHub    the GitHub integration (its own module)
 Sources/afm          the CLI
 Sources/AFMStudio    the SwiftUI app, including the terminal panel (TerminalView.swift)
 Tests/SelfTest       self-test (swift run afm-selftest)
-scripts/             app bundle, install, signing identity and icon scripts, and make-visuals.py for the README animations
+scripts/             app bundle, install, signing identity, release and icon scripts, and make-visuals.py for the README animations
 docs/images/         screenshots and the animated SVGs
 ```
 
@@ -436,6 +436,8 @@ swift run afm-selftest --offline  # skip the live check
 ```
 
 The self-test is a plain executable because Swift Testing doesn't run under the Command Line Tools alone. It needs no Xcode. Every pull request builds the app and runs the offline checks on GitHub's macOS 27 runner.
+
+`scripts/release.sh` makes the zip for a release: signed with a Developer ID certificate, notarized by Apple and stapled. The setup steps are at the top of the script, and `--check` tells you whether your Mac is ready. It never publishes anything.
 
 Data such as chats, recipes, history and settings lives in `~/Library/Application Support/AFMStudio`. Set `AFM_HOME` to use a different folder.
 

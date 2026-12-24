@@ -3,6 +3,7 @@ import AFMKit
 
 struct SettingsView: View {
     @Environment(AppState.self) private var app
+    @ViewState private var confirmClear = false
 
     var body: some View {
         @Bindable var app = app
@@ -14,7 +15,10 @@ struct SettingsView: View {
                         Button("Reveal in Finder") { NSWorkspace.shared.open(AFMPaths.root) }
                     }
                     LabeledContent("History") {
-                        Button("Clear History", role: .destructive) { History.clear() }
+                        Button("Clear History…", role: .destructive) { confirmClear = true }
+                            .confirmationDialog("Delete all history?", isPresented: $confirmClear) {
+                                Button("Delete History", role: .destructive) { History.clear() }
+                            }
                     }
                     LabeledContent("API server port") {
                         TextField("", value: $app.settings.serverPort, format: .number.grouping(.never)).frame(width: 90)
@@ -35,7 +39,7 @@ struct SettingsView: View {
                             if on { app.settings.defaultTools.append(t) } else { app.settings.defaultTools.removeAll { $0 == t } }
                         }))
                     }
-                    if let w = ToolKind.riskWarning(app.settings.defaultTools) {
+                    if let w = ToolKind.riskWarning(app.settings.defaultTools, integrations: IntegrationRegistry.chatEnabled.map(\.id)) {
                         Label(w, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
                     }
                 }

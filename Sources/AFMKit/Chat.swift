@@ -82,15 +82,30 @@ public final class SessionStore: @unchecked Sendable {
         return try? Self.decoder.decode(ChatSessionRecord.self, from: d)
     }
 
+    public func exists(_ id: String) -> Bool { FileManager.default.fileExists(atPath: url(id).path) }
+
     public func save(_ r: ChatSessionRecord) {
         lock.lock(); defer { lock.unlock() }
+        write(r)
+    }
+
+    /// Saves changes to a chat that was saved before. Does nothing if it has been deleted since.
+    func update(_ r: ChatSessionRecord) {
+        lock.lock(); defer { lock.unlock() }
+        if exists(r.id) { write(r) }
+    }
+
+    private func write(_ r: ChatSessionRecord) {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
         try? enc.encode(r).write(to: url(r.id), options: .atomic)
     }
 
-    public func delete(_ id: String) { try? FileManager.default.removeItem(at: url(id)) }
+    public func delete(_ id: String) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: url(id))
+    }
 
     static var decoder: JSONDecoder {
         let d = JSONDecoder()
@@ -107,6 +122,9 @@ public final class ChatEngine: @unchecked Sendable {
     private var model: SystemLanguageModel?
     private let store: SessionStore
     public var persist: Bool
+    /// The chat has a file, or had one. If the file is gone, someone deleted the chat, and saving must not bring it back.
+    private var wasSaved: Bool
+    public var isDeleted: Bool { wasSaved && !store.exists(record.id) }
     /// When false, file and network tools are left out of the session even if the saved chat has them on.
     /// The MCP server sets this, so a chat reached from Claude never reads files or fetches pages.
     public var allowSensitiveTools = true {
@@ -117,6 +135,7 @@ public final class ChatEngine: @unchecked Sendable {
         self.record = record
         self.store = store
         self.persist = persist
+        wasSaved = store.exists(record.id)
     }
 
     public static func open(id: String, source: String = "cli", store: SessionStore = .shared) -> ChatEngine {
@@ -143,7 +162,8 @@ public final class ChatEngine: @unchecked Sendable {
 
     func save() {
         record.updated = Date()
-        if persist { store.save(record) }
+        guard persist else { return }
+        if wasSaved { store.update(record) } else { store.save(record); wasSaved = true }
     }
 
     var effectiveInstructions: String {

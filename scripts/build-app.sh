@@ -10,8 +10,9 @@ APP="build/AFM Studio.app"
 VERSION=$(sed -n 's/.*string = "\(.*\)".*/\1/p' Sources/AFMKit/Version.swift)
 # Recorded in Info.plist so the app knows which checkout to update from.
 # The checkout "Check for Updates" tells you to pull. Override both when building from a git worktree.
-SOURCE_PATH=${AFM_SOURCE_PATH:-$(pwd)}
-SOURCE_BRANCH=${AFM_SOURCE_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")}
+# Set both to nothing for a build that others download (scripts/release.sh does).
+SOURCE_PATH=${AFM_SOURCE_PATH-$(pwd)}
+SOURCE_BRANCH=${AFM_SOURCE_BRANCH-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")}
 SOURCE_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo "")
 
 echo "→ Building ($CONFIG)…"
@@ -58,8 +59,9 @@ PLIST
 
 source scripts/signing.sh
 echo "→ Signing $SIGN_NOTE"
-codesign --force --sign "$SIGN" -i dev.ry-ops.afm-studio.cli "$APP/Contents/Helpers/afm"
-codesign --force --sign "$SIGN" "$APP"
+# SIGN_FLAGS is unquoted on purpose: it holds several options, or none.
+codesign --force $SIGN_FLAGS --sign "$SIGN" -i dev.ry-ops.afm-studio.cli "$APP/Contents/Helpers/afm"
+codesign --force $SIGN_FLAGS --sign "$SIGN" "$APP"
 
 echo "✓ Built $APP ($VERSION)"
 

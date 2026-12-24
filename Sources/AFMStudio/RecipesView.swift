@@ -5,7 +5,16 @@ struct RecipesView: View {
     @Environment(AppState.self) private var app
     @ViewState private var path: [Recipe] = []
     @ViewState private var search = ""
-    @ViewState private var editing: Recipe?
+    @ViewState private var editing: RecipeEdit?
+    @ViewState private var deleting: Recipe?
+    @ViewState private var deleteError: String?
+
+    struct RecipeEdit: Identifiable {
+        let id = UUID()
+        let recipe: Recipe
+        /// The ID of the recipe being changed, or nil for a new one.
+        let original: String?
+    }
 
     var filtered: [Recipe] {
         guard !search.isEmpty else { return app.recipes }
@@ -34,12 +43,10 @@ struct RecipesView: View {
                                             Button(r.isBuiltin ? "Duplicate & Edit…" : "Edit…", systemImage: "pencil") {
                                                 var copy = r
                                                 if r.isBuiltin { copy.id = r.id + "-custom"; copy.title = r.title + " (custom)"; copy.category = "Custom"; copy.builtin = nil }
-                                                editing = copy
+                                                editing = RecipeEdit(recipe: copy, original: r.isBuiltin ? nil : r.id)
                                             }
                                             if !r.isBuiltin {
-                                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                                    try? RecipeBook.shared.delete(r.id); app.reloadRecipes()
-                                                }
+                                                Button("Delete…", systemImage: "trash", role: .destructive) { deleting = r }
                                             }
                                         }
                                 }
@@ -52,8 +59,8 @@ struct RecipesView: View {
             .searchable(text: $search, placement: .toolbar, prompt: "Search recipes")
             .toolbar {
                 Button("New Recipe", systemImage: "plus") {
-                    editing = Recipe(id: "my-recipe", title: "My recipe", summary: "What it does", category: "Custom",
-                                     instructions: "You are a helpful assistant.", template: "Do the task for this text.\n\nText:\n\"\"\"\n{{input}}\n\"\"\"")
+                    editing = RecipeEdit(recipe: Recipe(id: "my-recipe", title: "My recipe", summary: "What it does", category: "Custom",
+                                     instructions: "You are a helpful assistant.", template: "Do the task for this text.\n\nText:\n\"\"\"\n{{input}}\n\"\"\""), original: nil)
                 }
                 Button("Reveal Recipes Folder", systemImage: "folder") { NSWorkspace.shared.open(RecipeBook.shared.userDirectory) }
             }
@@ -61,12 +68,19 @@ struct RecipesView: View {
         }
         // Integration recipes come and go with their integration's switch.
         .onAppear { app.reloadRecipes() }
-        .sheet(item: $editing) { r in
-            RecipeEditor(recipe: r) { saved in
-                try? RecipeBook.shared.save(saved)
+        .sheet(item: $editing) { e in
+            RecipeEditor(recipe: e.recipe) { saved in
+                try RecipeBook.shared.save(saved, replacing: e.original)
                 app.reloadRecipes()
             }
         }
+        .confirmationDialog("Delete \"\(deleting?.title ?? "")\"?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { r in
+            Button("Delete Recipe", role: .destructive) {
+                do { try RecipeBook.shared.delete(r.id) } catch { deleteError = AFMError.from(error).message }
+                app.reloadRecipes()
+            }
+        }
+        .alert("The recipe wasn't deleted", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {} message: { Text(deleteError ?? "") }
     }
 }
 
@@ -245,11 +259,12 @@ struct RecipeRunView: View {
 
 struct RecipeEditor: View {
     @ViewState var recipe: Recipe
-    let onSave: (Recipe) -> Void
+    let onSave: (Recipe) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @ViewState private var paramsText = ""
     @ViewState private var schemaText = ""
     @ViewState private var schemaError: String?
+    @ViewState private var saveError: String?
     @ViewState private var temperature: Double = 0.5
 
     var body: some View {
@@ -290,6 +305,7 @@ struct RecipeEditor: View {
             }
             .formStyle(.grouped)
             HStack {
+                if let saveError { Label(saveError, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange) }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save Recipe") { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
@@ -305,6 +321,8 @@ struct RecipeEditor: View {
     }
 
     func save() {
+        schemaError = nil
+        saveError = nil
         recipe.params = paramsText.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
             guard let first = parts.first, let eq = first.firstIndex(of: "=") else { return nil }
@@ -313,10 +331,14 @@ struct RecipeEditor: View {
             let choices = parts.count > 1 ? [def] + parts.dropFirst() : nil
             return RecipeParam(key: key, label: key.replacingOccurrences(of: "_", with: " ").capitalized, defaultValue: def, choices: choices)
         }
+        if let twice = Dictionary(grouping: recipe.params, by: \.key).first(where: { $0.value.count > 1 })?.key {
+            saveError = "The parameter \(twice) is listed twice."
+            return
+        }
         let s = schemaText.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { recipe.schema = nil } else {
             do {
-                _ = try JSONSchemaConverter.schema(fromJSON: Recipe.render(s, Dictionary(uniqueKeysWithValues: recipe.params.map { ($0.key, $0.defaultValue) })))
+                _ = try JSONSchemaConverter.schema(fromJSON: Recipe.render(s, recipe.defaults()))
                 recipe.schema = s
             } catch {
                 schemaError = AFMError.from(error).message
@@ -325,7 +347,10 @@ struct RecipeEditor: View {
         }
         recipe.temperature = temperature
         recipe.builtin = nil
-        onSave(recipe)
+        do { try onSave(recipe) } catch {
+            saveError = AFMError.from(error).fullDescription
+            return
+        }
         dismiss()
     }
 }

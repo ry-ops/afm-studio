@@ -188,7 +188,7 @@ public final class MCPServer: @unchecked Sendable {
     /// read or rewrite chats from the app or Terminal, and MCP chats never get file or web tools.
     func chat(_ id: String) throws -> ChatEngine {
         chatLock.lock(); defer { chatLock.unlock() }
-        if let c = chats[id] { return c }
+        if let c = chats[id], !c.isDeleted { return c }   // a deleted chat starts over
         if let existing = SessionStore.shared.load(id), existing.source != "mcp" {
             throw AFMError(code: "chat_not_shared", message: "Chat \(id) was started outside Claude, so it can't be continued here.",
                            suggestion: "Omit session_id to start a new chat.")

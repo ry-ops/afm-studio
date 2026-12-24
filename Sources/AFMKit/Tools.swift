@@ -47,9 +47,15 @@ public enum ToolKind: String, Codable, CaseIterable, Sendable, Identifiable, Has
     public static var safe: [ToolKind] { [.datetime, .calculator, .systemInfo] }
 
     /// A warning when the chosen tools could let a prompt injection read a file and then send it out.
-    public static func riskWarning(_ tools: some Sequence<ToolKind>) -> String? {
+    /// `integrations` are the ids of the integrations on in the chat.
+    public static func riskWarning(_ tools: some Sequence<ToolKind>, integrations: some Sequence<String> = [String]()) -> String? {
         let set = Set(tools)
-        guard set.contains(.fetchURL), set.contains(.readFile) || set.contains(.listDirectory) else { return nil }
+        guard set.contains(.fetchURL) else { return nil }
+        guard set.contains(.readFile) || set.contains(.listDirectory) else {
+            let ids = Set(integrations)
+            guard let i = IntegrationRegistry.all.first(where: { ids.contains($0.id) && $0.readsPrivateData }) else { return nil }
+            return "\(i.name) and Fetch web page are both on. A web page or an issue could tell the model to read something private on \(i.name) and send it to a website in a URL. Turn one off unless you trust everything the model will read."
+        }
         return "File tools and Fetch web page are both on. A web page or file could tell the model to read a file and send it to a website in a URL. Turn one off unless you trust everything the model will read."
     }
 }
