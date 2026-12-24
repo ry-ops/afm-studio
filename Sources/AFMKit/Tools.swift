@@ -208,6 +208,9 @@ public enum FileAccess {
     public static let sensitiveDirectories = [
         ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".config/op",
         ".claude", ".password-store", ".terraform.d", ".config/hub", ".config/github-copilot",
+        ".codex", ".gemini", ".fly", ".config/sops", ".config/rclone", ".config/doctl", ".config/stripe",
+        ".wrangler", ".config/.wrangler", "Library/Preferences/.wrangler", "Library/Application Support/sops",
+        ".zsh_sessions", ".bash_sessions",
         "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari",
         "Library/Application Support/Claude", "Library/Application Support/AFMStudio",
         "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
@@ -218,6 +221,10 @@ public enum FileAccess {
         ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude.json", ".pgpass", ".my.cnf", ".vault-token", ".terraformrc",
         "credentials", "credentials.json", "credentials.toml", ".credentials.json",
         "id_rsa", "id_ecdsa", "id_ed25519", "id_dsa",
+        ".envrc", ".dev.vars", ".htpasswd", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml",
+        // Shell and database prompts keep what was typed, tokens and passwords included.
+        ".zsh_history", ".bash_history", ".sh_history", ".histfile", "fish_history", ".python_history",
+        ".node_repl_history", ".psql_history", ".mysql_history", ".sqlite_history", ".rediscli_history",
     ]
     static let sensitiveExtensions: Set<String> = ["pem", "key", "p12", "pfx", "keychain", "keychain-db", "kdbx", "ovpn"]
 
@@ -230,7 +237,7 @@ public enum FileAccess {
         if dirs.contains(where: { p == $0 || p.hasPrefix($0 + "/") }) { return true }
         let name = url.lastPathComponent.lowercased()
         if sensitiveNames.contains(name) || name.hasPrefix("id_rsa") || name.hasPrefix("id_ed25519") || name.hasPrefix("id_ecdsa") { return true }
-        if name == ".env" || name.hasPrefix(".env.") || name.hasSuffix(".env") { return true }
+        if name == ".env" || name.hasPrefix(".env.") || name.hasSuffix(".env") || name.hasPrefix(".dev.vars.") { return true }
         return sensitiveExtensions.contains(url.pathExtension.lowercased())
     }
 

@@ -80,6 +80,9 @@ enum MCPTools {
         ]
     }
 
+    /// Tools that answer without running the model, so they don't wait behind a long generation.
+    static let needsNoModel: Set<String> = ["afm_status", "afm_recipes"]
+
     static func preview(_ args: [String: Any]) -> String {
         let s = JSONValue.string(args)
         return s.count > 600 ? String(s.prefix(600)) + "…" : s
@@ -89,6 +92,13 @@ enum MCPTools {
         if let t = a.str("text"), !t.isEmpty { return t }
         if let p = a.str("path"), !p.isEmpty { return try FileAccess.readText(p, limit: 4_000_000) }
         throw AFMError(code: "missing_input", message: "Give `text` or `path`.")
+    }
+
+    /// For tools where text is optional: nil when neither was given. A `path` that can't be read still
+    /// throws. Ignoring it would have the model answer without the file, and invent what it says.
+    static func optionalInput(_ a: [String: Any]) throws -> String? {
+        let given = ["text", "path"].contains { a.str($0)?.isEmpty == false }
+        return given ? try input(a) : nil
     }
 
     static func options(_ a: [String: Any]) -> GenOptions {
@@ -123,7 +133,7 @@ enum MCPTools {
 
     /// A recipe that fetches its own input. Text or a path, when given, replaces the fetch.
     static func sourceRecipe(_ r: Recipe, _ params: [String: String], _ a: [String: Any]) async throws -> ToolOutput {
-        let given = (try? input(a)) ?? ""
+        let given = try optionalInput(a) ?? ""
         func links(_ items: [SourceItem]) -> [[String: Any]] { items.map { ["ref": $0.ref, "title": $0.title, "url": $0.url, "kind": $0.kind] } }
         if a.bool("fetch_only") == true {
             let m = try await RecipeSources.fetch(r, params: params)
@@ -159,7 +169,7 @@ enum MCPTools {
         case "afm_structured":
             guard let st = try schemaText(a) else { throw AFMError(code: "missing_schema", message: "Give `schema` or `fields`.") }
             var prompt = a.str("prompt") ?? ""
-            if let t = try? input(a) { prompt += "\n\nText:\n\"\"\"\n\(t)\n\"\"\"" }
+            if let t = try optionalInput(a) { prompt += "\n\nText:\n\"\"\"\n\(t)\n\"\"\"" }
             let schema = try JSONSchemaConverter.schema(fromJSON: st)
             let r = try await AFM.run(GenerationRequest(prompt: prompt, instructions: a.str("instructions"), options: options(a), config: config(a), schema: schema))
             return output(r)

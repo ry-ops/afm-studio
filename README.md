@@ -176,7 +176,7 @@ afm claude unhook    # remove both registrations
 | `afm_recipes`, `afm_run_recipe` | Run any recipe, including your own. |
 | `afm_count_tokens`, `afm_status` | Tokenizer and model status. The status names the build the server is running, which can lag the installed app until the client reconnects. |
 
-Most tools accept `path` instead of `text`. With `path`, Claude can have a 50-page file summarized without reading it into its own context. File access is limited to your home folder. Set `AFM_ALLOWED_PATHS` (colon-separated) to allow other folders. Key and credential files are always refused, wherever they are. [Security and privacy](#security-and-privacy) lists them.
+Most tools accept `path` instead of `text`. With `path`, Claude can have a 50-page file summarized without reading it into its own context. File access is limited to your home folder. Set `AFM_ALLOWED_PATHS` (colon-separated) to allow other folders. Known key and credential files are refused, wherever they are. [Security and privacy](#security-and-privacy) lists them.
 
 `afm_chat` keeps its own conversations. Claude can continue only chats it started, never ones from the app or Terminal. Its chats never get the file or web tools.
 
@@ -354,10 +354,10 @@ The animations above are drawn by `scripts/make-visuals.py` from real `afm` runs
 | Blog drafts written by Claude | `api.anthropic.com` | choosing Claude as the writer |
 | Update checks | `api.github.com` (latest release only) | Settings > General, `afm update auto on`, or checking by hand |
 
-**Files the model and Claude can't read.** The file tools and the MCP `path` argument read only from your home folder and any `AFM_ALLOWED_PATHS` folders. Inside those, these are always refused:
+**Files the model and Claude can't read.** The file tools and the MCP `path` argument read only from your home folder and any `AFM_ALLOWED_PATHS` folders. Inside those, these are always refused. The list covers common tools, not every one, so keep other secrets out of files you hand to the model:
 
-- **Folders:** `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.config/gcloud`, `~/.config/op`, `~/.config/hub`, `~/.config/github-copilot`, `~/.claude`, `~/.password-store`, `~/.terraform.d`, `~/Library/Keychains`, `~/Library/Cookies`, `~/Library/Mail`, `~/Library/Messages`, `~/Library/Safari`, the Chrome, Firefox, Brave and Edge profiles, Claude Desktop's settings, and AFM Studio's own data folder. Letter case doesn't matter: `~/.SSH` is refused too.
-- **Files anywhere:** `.env` and `.env.*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.claude.json`, `.vault-token`, `.terraformrc`, `credentials`, `credentials.json` and `credentials.toml` files, and SSH private keys.
+- **Folders:** `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.config/gcloud`, `~/.config/op`, `~/.config/hub`, `~/.config/github-copilot`, `~/.config/sops`, `~/.config/rclone`, `~/.config/doctl`, `~/.config/stripe`, `~/.claude`, `~/.codex`, `~/.gemini`, `~/.fly`, Wrangler's login folders, `~/.password-store`, `~/.terraform.d`, `~/Library/Keychains`, `~/Library/Cookies`, `~/Library/Mail`, `~/Library/Messages`, `~/Library/Safari`, the Chrome, Firefox, Brave and Edge profiles, Claude Desktop's settings, and AFM Studio's own data folder. Letter case doesn't matter: `~/.SSH` is refused too.
+- **Files anywhere:** `.env` and `.env.*`, `.envrc`, `.dev.vars` and `.dev.vars.*`, `secrets.json`, `secrets.yaml`, `secrets.yml` and `secrets.toml`, `.htpasswd`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.claude.json`, `.vault-token`, `.terraformrc`, `credentials`, `credentials.json` and `credentials.toml` files, SSH private keys, and shell and database prompt history such as `.zsh_history`.
 - **Extensions:** `.pem`, `.key`, `.p12`, `.pfx`, `.keychain`, `.keychain-db`, `.kdbx` and `.ovpn`.
 
 **Web fetches stay on the public internet.** `fetch_url` refuses local and private addresses, and it checks every redirect too. That covers `localhost`, your home network, `.local` names and cloud metadata addresses. It also checks the address each connection actually reached, so a DNS server that answers with a public address and then a private one (DNS rebinding) gets nothing back. A page the model reads can't send it to your router or to local services. Set `AFM_FETCH_ALLOW_PRIVATE=1` if you want it to reach your own network.

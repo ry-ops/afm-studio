@@ -16,6 +16,8 @@ final class AppState {
     var pane: Pane? = .recipes
     var recipes: [Recipe] = []
     var settings = AFMSettings.load()
+    /// The settings as last read from or written to disk, to tell this app's changes from the CLI's.
+    private var savedSettings = AFMSettings()
     var chatModels: [String: ChatViewModel] = [:]
     let server = ServerController()
     let claude = ClaudeState()
@@ -31,6 +33,7 @@ final class AppState {
 
     init() {
         Self.installIntegrations()
+        savedSettings = settings
         reloadSessions()
         reloadRecipes()
         if let first = sessions.first { pane = .chat(first.id) }
@@ -41,7 +44,7 @@ final class AppState {
         updates.startBackgroundChecks { [weak self] in self?.settings.checkForUpdates == true }
     }
 
-    /// Picks up chats created by the CLI or the MCP server and model status changes.
+    /// Picks up chats created by the CLI or the MCP server, settings changed by the CLI, and model status changes.
     private func watch() async {
         while true {
             try? await Task.sleep(for: .seconds(4))
@@ -50,8 +53,20 @@ final class AppState {
                 sessions = fresh
                 for s in fresh where chatModels[s.id]?.busy == false { chatModels[s.id]?.reloadIfChanged(s) }
             }
+            reloadSettings()
             let st = ModelStatus.current()
             if st != status { status = st }
+        }
+    }
+
+    private func reloadSettings() {
+        guard settings == savedSettings, let disk = AFMSettings.loadIfPresent(), disk != settings else { return }
+        let integrationsChanged = disk.integrationPrefs != settings.integrationPrefs
+        savedSettings = disk
+        settings = disk
+        if integrationsChanged {
+            reloadRecipes()
+            Task { await github.refreshStatus() }
         }
     }
 
@@ -83,7 +98,12 @@ final class AppState {
         if pane == .chat(id) { pane = sessions.first.map { .chat($0.id) } ?? .recipes }
     }
 
-    func saveSettings() { settings.save() }
+    func saveSettings() {
+        guard settings != savedSettings else { return }
+        let merged = settings.save(changedSince: savedSettings)
+        savedSettings = merged
+        if settings != merged { settings = merged }
+    }
 }
 
 @Observable @MainActor

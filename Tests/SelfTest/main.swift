@@ -104,7 +104,13 @@ await suite("Text utilities") {
     checkThrows("gh CLI token file is refused") { _ = try FileAccess.resolve("~/.Config/gh/hosts.yml") }
     checkThrows("cargo credentials are refused") { _ = try FileAccess.resolve("~/.cargo/credentials.toml") }
     checkThrows("browser profiles are refused") { _ = try FileAccess.resolve("~/Library/Application Support/Google/Chrome/Default/Login Data") }
+    for path in ["~/code/app/.envrc", "~/code/app/.dev.vars", "~/code/app/.dev.vars.production", "~/code/app/secrets.yaml", "~/.zsh_history",
+                 "~/.local/share/fish/fish_history", "~/.codex/auth.json", "~/.config/sops/age/keys.txt", "~/Library/Application Support/sops/age/keys.txt",
+                 "~/Library/Preferences/.wrangler/config/default.toml", "~/.config/.wrangler/config/default.toml"] {
+        checkThrows("\(path) is refused") { _ = try FileAccess.resolve(path) }
+    }
     check((try? FileAccess.resolve("~/Documents/notes.txt")) != nil, "ordinary files still allowed")
+    check((try? FileAccess.resolve("~/code/history.md")) != nil && (try? FileAccess.resolve("~/code/secrets.md")) != nil, "names that merely mention history or secrets are allowed")
     check((try? FileAccess.resolve("~/code/environment.md")) != nil, "names that merely contain env are allowed")
 
     check(ToolKind.riskWarning([.readFile, .fetchURL]) != nil, "file + fetch warns")
@@ -407,6 +413,42 @@ await suite("Servers") {
     await server.handleLine(#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"afm_status","arguments":{}}}"#)
     check(cap.lines.count == atStatus + 1 && cap.lines[atStatus].contains("server_started"), "afm_status says when the server started")
     check(AFMVersion.commit.isEmpty || cap.lines[atStatus].contains(AFMVersion.commit), "afm_status names the server's build when it has one")
+
+    // A file that can't be read must be an error, not an answer made up without it.
+    let atPath = cap.lines.count
+    await server.handleLine(#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"afm_structured","arguments":{"prompt":"Extract the total.","path":"~/.ssh/id_ed25519","fields":"total:number"}}}"#)
+    check(cap.lines.count == atPath + 1 && cap.lines[atPath].contains("sensitive_path"), "afm_structured reports a path it can't read")
+}
+
+await suite("MCP cancellation") {
+    final class Capture: @unchecked Sendable {
+        private var stored: [String] = []
+        private let lock = NSLock()
+        func add(_ s: String) { lock.lock(); stored.append(s); lock.unlock() }
+        var lines: [String] { lock.lock(); defer { lock.unlock() }; return stored }
+    }
+    let cap = Capture()
+    let server = MCPServer(output: cap.add)
+    // Hold the model, as a long generation would, so the next call has to wait for its turn.
+    let holder = Task { try await server.gate.serial { try await Task.sleep(for: .seconds(30)) } }
+    try await Task.sleep(for: .milliseconds(100))
+    await server.handleLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"afm_status","arguments":{}}}"#)
+    check(cap.lines.count == 1 && !holder.isCancelled, "afm_status answers while the model is busy")
+
+    let started = Date()
+    let waiting = Task { await server.handleLine(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"afm_proofread","arguments":{"text":"helo"}}}"#) }
+    try await Task.sleep(for: .milliseconds(100))
+    await server.handleLine(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"2"}}"#)
+    try await Task.sleep(for: .milliseconds(100))
+    await server.handleLine(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"#)
+    await waiting.value
+    check(Date().timeIntervalSince(started) < 10, "a cancelled call stops waiting")
+    check(cap.lines.count == 1, "a cancelled call gets no reply")
+
+    holder.cancel()
+    _ = try? await holder.value
+    let after = try await server.gate.serial { 7 }
+    check(after == 7, "the model is free again after a cancelled run")
 }
 
 await suite("Claude wiring") {
@@ -459,6 +501,20 @@ await suite("Integrations") {
     check(IntegrationRegistry.mcpTools.isEmpty && IntegrationRegistry.chatEnabled.count == 1, "Claude switch is separate from chat")
     IntegrationRegistry.setPrefs(gh) { $0 = IntegrationPrefs() }
     check(IntegrationRegistry.isEnabled(gh) == false, "turned back off")
+
+    // The app holds its settings in memory while the CLI edits the file.
+    IntegrationRegistry.setPrefs(gh) { $0.enabled = true }
+    let atLaunch = AFMSettings.load()
+    IntegrationRegistry.setPrefs(gh) { $0.enabled = false }
+    var inApp = atLaunch
+    inApp.serverPort = 12000
+    inApp.integrationPrefs[gh]?.claude = false
+    inApp.integrationPrefs["jev"] = IntegrationPrefs(enabled: true)
+    let merged = inApp.save(changedSince: atLaunch)
+    check(!IntegrationRegistry.isEnabled(gh), "saving in the app doesn't switch an integration back on")
+    check(merged == AFMSettings.load() && merged.serverPort == 12000, "the app's own change is saved")
+    check(merged.integrationPrefs[gh]?.claude == false && merged.integrationPrefs["jev"]?.enabled == true, "each integration switch is merged on its own")
+    AFMSettings().save()
 
     check(GHRef.parse("ry-ops/afm-studio#12") == GHRef(owner: "ry-ops", repo: "afm-studio", number: 12), "ref: owner/repo#n")
     check(GHRef.parse("https://github.com/a/b/pull/7")?.number == 7, "ref: PR URL")

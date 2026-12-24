@@ -4,21 +4,39 @@ import AFMKit
 /// Serialises model work. The on-device model handles one request at a time per process best.
 public actor ModelGate {
     private var busy = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: Int, turn: CheckedContinuation<Void, Error>)] = []
+    private var nextID = 0
     public init() {}
 
-    func acquire() async {
+    /// Waits for a turn. Throws CancellationError if the task is cancelled while it waits.
+    func acquire() async throws {
+        try Task.checkCancellation()
         if !busy { busy = true; return }
-        await withCheckedContinuation { waiters.append($0) }
+        let id = nextID
+        nextID += 1
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { turn.resume(throwing: CancellationError()) } else { waiters.append((id: id, turn: turn)) }
+            }
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+    }
+
+    private func leave(_ id: Int) {
+        guard let i = waiters.firstIndex(where: { $0.id == id }) else { return }   // already had its turn
+        waiters.remove(at: i).turn.resume(throwing: CancellationError())
     }
 
     func release() {
-        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().turn.resume() }
     }
 
     public func serial<T>(_ op: () async throws -> T) async throws -> T {
-        await acquire()
-        do { let r = try await op(); release(); return r } catch { release(); throw error }
+        try await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        return try await op()
     }
 }
 
