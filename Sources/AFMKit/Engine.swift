@@ -87,6 +87,7 @@ public enum AFM {
     public static func run(_ req: GenerationRequest,
                            onPartial: (@Sendable (String) -> Void)? = nil,
                            onTool: (@Sendable (String) -> Void)? = nil) async throws -> GenerationResult {
+        try Task.checkCancellation()   // stops a long document between chunks
         do {
             let model = req.config.makeModel()
             guard model.isAvailable else { throw AFMError.unavailable(.current()) }

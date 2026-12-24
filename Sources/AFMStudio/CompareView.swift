@@ -99,21 +99,25 @@ struct CompareView: View {
         for i in variants.indices { variants[i].output = ""; variants[i].result = nil; variants[i].error = nil }
         let p = prompt, ins = instructions
         task = Task {
-            for i in variants.indices {
+            for id in variants.map(\.id) {
                 if Task.isCancelled { break }
-                variants[i].running = true
-                let v = variants[i]
+                guard let v = variants.first(where: { $0.id == id }) else { continue }
+                update(id) { $0.running = true }
                 do {
                     let r = try await AFM.run(GenerationRequest(prompt: p, instructions: ins.isEmpty ? nil : ins, options: v.options, config: v.config),
-                                              onPartial: { s in Task { @MainActor in if i < variants.count { variants[i].output = s } } })
-                    variants[i].output = r.text
-                    variants[i].result = r
+                                              onPartial: { s in Task { @MainActor in update(id) { $0.output = s } } })
+                    update(id) { $0.output = r.text; $0.result = r }
                 } catch {
-                    if !Task.isCancelled { variants[i].error = AFMError.from(error).fullDescription }
+                    if !Task.isCancelled { update(id) { $0.error = AFMError.from(error).fullDescription } }
                 }
-                variants[i].running = false
+                update(id) { $0.running = false }
             }
             running = false
         }
+    }
+
+    /// Variants are found by id, not position, because they can be removed while a run is going.
+    func update(_ id: Variant.ID, _ change: (inout Variant) -> Void) {
+        if let i = variants.firstIndex(where: { $0.id == id }) { change(&variants[i]) }
     }
 }

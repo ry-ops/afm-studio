@@ -613,7 +613,7 @@ FAQ = [
     ]),
     ("Can Claude read my keys or credentials through it?", [
         "File access is limited to your home folder.",
-        "Key and credential files are always refused, wherever they are.",
+        "Known key and credential files are refused, wherever they are.",
     ]),
     ("How long a document can it handle?", [
         "The model has 4,096 tokens in total.",

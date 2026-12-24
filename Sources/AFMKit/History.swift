@@ -75,9 +75,46 @@ public struct AFMSettings: Codable, Sendable, Equatable {
 
     public init() {}
 
-    public static func load() -> AFMSettings {
-        guard let d = try? Data(contentsOf: AFMPaths.settings), let s = try? JSONDecoder().decode(AFMSettings.self, from: d) else { return AFMSettings() }
-        return s
+    public static func load() -> AFMSettings { loadIfPresent() ?? AFMSettings() }
+
+    /// The settings on disk, or nil when there's no readable settings file.
+    public static func loadIfPresent() -> AFMSettings? {
+        guard let d = try? Data(contentsOf: AFMPaths.settings) else { return nil }
+        return try? JSONDecoder().decode(AFMSettings.self, from: d)
+    }
+
+    /// Saves only what changed since `base`, on top of whatever is on disk now, and returns the result.
+    /// The app keeps its settings in memory while the CLI edits the same file: saving the app's whole
+    /// copy would undo those edits, for example switching a disabled integration back on.
+    @discardableResult
+    public func save(changedSince base: AFMSettings) -> AFMSettings {
+        let merged = AFMSettings.loadIfPresent().flatMap { merging(onto: $0, since: base) } ?? self
+        merged.save()
+        return merged
+    }
+
+    func merging(onto disk: AFMSettings, since base: AFMSettings) -> AFMSettings? {
+        func object(_ s: AFMSettings) -> [String: Any]? {
+            (try? JSONEncoder().encode(s)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        }
+        // Working on the encoded form covers every setting, including ones added later.
+        func merge(_ mine: [String: Any], _ base: [String: Any], _ disk: [String: Any], nested: Bool) -> [String: Any] {
+            var out = disk
+            for key in Set(mine.keys).union(base.keys) {
+                let m = mine[key], b = base[key]
+                if (m as? NSObject) == (b as? NSObject) { continue }
+                // Each switch of each integration is its own setting.
+                if nested || key == "integrationPrefs", let m = m as? [String: Any] {
+                    out[key] = merge(m, (b as? [String: Any]) ?? [:], (disk[key] as? [String: Any]) ?? [:], nested: true)
+                } else {
+                    out[key] = m
+                }
+            }
+            return out
+        }
+        guard let m = object(self), let b = object(base), let d = object(disk),
+              let data = try? JSONSerialization.data(withJSONObject: merge(m, b, d, nested: false)) else { return nil }
+        return try? JSONDecoder().decode(AFMSettings.self, from: data)
     }
 
     public func save() {

@@ -5,12 +5,16 @@ import AFMKit
 /// Exposes Apple's on-device model to Claude Code, Claude Desktop and any MCP client.
 public final class MCPServer: @unchecked Sendable {
     public static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
-    let gate = ModelGate()
+    public let gate = ModelGate()
     let writeLock = NSLock()
     let chatLock = NSLock()
     var chats: [String: ChatEngine] = [:]
     let settings = AFMSettings.load()
     let output: (String) -> Void
+    /// Requests being answered, by request id, so notifications/cancelled can stop them.
+    private let jobsLock = NSLock()
+    private var jobs: [String: (number: Int, task: Task<Void, Never>)] = [:]
+    private var nextJob = 0
 
     public init(output: ((String) -> Void)? = nil) {
         self.output = output ?? { line in
@@ -32,7 +36,8 @@ public final class MCPServer: @unchecked Sendable {
         }
         await withTaskGroup(of: Void.self) { group in
             for await line in lines where !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                group.addTask { await self.handleLine(line) }
+                // Started here, in the order they arrive, so a cancellation always finds its request.
+                for job in accept(line) { group.addTask { await job.value } }
             }
         }
     }
@@ -42,31 +47,64 @@ public final class MCPServer: @unchecked Sendable {
         output(JSONValue.string(obj))
     }
 
+    /// Handles one line and waits for its replies.
     public func handleLine(_ line: String) async {
-        guard let msg = JSONValue.parse(line) else {
-            send(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
-            return
-        }
-        if let batch = msg as? [[String: Any]] {
-            for m in batch { await handle(m) }
-        } else if let m = msg as? [String: Any] {
-            await handle(m)
-        }
+        for job in accept(line) { await job.value }
     }
 
-    func handle(_ m: [String: Any]) async {
-        let id = m["id"]
-        guard let method = m["method"] as? String else { return }
-        let params = (m["params"] as? [String: Any]) ?? [:]
-        if id == nil { return } // notification (initialized, cancelled, …)
-        do {
-            let result = try await dispatch(method, params)
-            send(["jsonrpc": "2.0", "id": id!, "result": result])
-        } catch let e as RPCError {
-            send(["jsonrpc": "2.0", "id": id!, "error": ["code": e.code, "message": e.message]])
-        } catch {
-            send(["jsonrpc": "2.0", "id": id!, "error": ["code": -32603, "message": error.localizedDescription]])
+    /// Acts on notifications at once and starts a task for each request in the line.
+    func accept(_ line: String) -> [Task<Void, Never>] {
+        guard let msg = JSONValue.parse(line) else {
+            send(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
+            return []
         }
+        if let batch = msg as? [[String: Any]] { return batch.compactMap(start) }
+        return (msg as? [String: Any]).flatMap(start).map { [$0] } ?? []
+    }
+
+    private func start(_ m: [String: Any]) -> Task<Void, Never>? {
+        guard let method = m["method"] as? String else { return nil }
+        nonisolated(unsafe) let params = (m["params"] as? [String: Any]) ?? [:]
+        guard let given = m["id"] else {
+            if method == "notifications/cancelled", let request = params["requestId"] { cancel(request) }
+            return nil
+        }
+        nonisolated(unsafe) let id = given
+        let key = Self.jobKey(id)
+        jobsLock.lock(); defer { jobsLock.unlock() }
+        let number = nextJob
+        nextJob += 1
+        let task = Task {
+            await self.handle(method, params, id: id)
+            self.finish(key, number)
+        }
+        if method != "initialize" { jobs[key] = (number, task) }   // MCP doesn't let clients cancel initialize
+        return task
+    }
+
+    /// The ids 1 and "1" are different requests.
+    private static func jobKey(_ id: Any) -> String { id is String ? "s:\(id)" : "n:\(id)" }
+
+    private func cancel(_ id: Any) {
+        jobsLock.lock(); defer { jobsLock.unlock() }
+        jobs[Self.jobKey(id)]?.task.cancel()
+    }
+
+    private func finish(_ key: String, _ number: Int) {
+        jobsLock.lock(); defer { jobsLock.unlock() }
+        if jobs[key]?.number == number { jobs[key] = nil }
+    }
+
+    func handle(_ method: String, _ params: [String: Any], id: Any) async {
+        let reply: [String: Any]
+        do {
+            reply = ["jsonrpc": "2.0", "id": id, "result": try await dispatch(method, params)]
+        } catch let e as RPCError {
+            reply = ["jsonrpc": "2.0", "id": id, "error": ["code": e.code, "message": e.message]]
+        } catch {
+            reply = ["jsonrpc": "2.0", "id": id, "error": ["code": -32603, "message": error.localizedDescription]]
+        }
+        if !Task.isCancelled { send(reply) }   // a cancelled request gets no reply
     }
 
     struct RPCError: Error { let code: Int; let message: String }
@@ -125,6 +163,8 @@ public final class MCPServer: @unchecked Sendable {
                 }
                 let o = try await gate.serial { try await integ.run(args) }
                 out = ToolOutput(text: o.text, structured: o.json)
+            } else if MCPTools.needsNoModel.contains(name) {
+                out = try await MCPTools.call(name, args, server: self)
             } else {
                 out = try await gate.serial { try await MCPTools.call(name, args, server: self) }
             }
@@ -136,8 +176,10 @@ public final class MCPServer: @unchecked Sendable {
             return r
         } catch {
             let e = AFMError.from(error)
-            History.append(HistoryEntry(source: "mcp", kind: name, title: name, input: MCPTools.preview(args), output: e.fullDescription,
-                                        seconds: Date().timeIntervalSince(start), ok: false))
+            if !Task.isCancelled {
+                History.append(HistoryEntry(source: "mcp", kind: name, title: name, input: MCPTools.preview(args), output: e.fullDescription,
+                                            seconds: Date().timeIntervalSince(start), ok: false))
+            }
             return ["content": [["type": "text", "text": "Error (\(e.code)): \(e.fullDescription)"]], "isError": true]
         }
     }

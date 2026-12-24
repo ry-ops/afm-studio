@@ -357,7 +357,7 @@ HAND_ALT = (
     "Claude calls afm_summarize with the path ~/notes/meeting.txt. The afm MCP server reads the file on the Mac, splits "
     "it into parts that fit the context, has the on-device model summarize each part and then the summaries, and "
     "returns one summary. Only that summary enters Claude's context. A second call asks for ~/.ssh/id_ed25519 and is "
-    "refused, because key and credential files are always refused, wherever they are."
+    "refused, because known key and credential files are refused, wherever they are."
 )
 HAND_STEPS = [
     "reads the file on this Mac",
@@ -427,7 +427,7 @@ def handoff_wide() -> str:
     o.append(g(tl.show(12.0, dx=-10), t(32, 384, "› afm_summarize", "mono", 12.5, weight=700)
                + t(160, 384, '{ "path": "~/.ssh/id_ed25519" }', "mono dim", 11)))
     o.append(g(tl.show(12.8), cross(420, 380) + t(436, 384, "refused before anything is read", "mono acc", 12, weight=600)
-               + t(436, 404, "Key and credential files are always refused, wherever they are.", "dim", 12.5)))
+               + t(436, 404, "Known key and credential files are refused, wherever they are.", "dim", 12.5)))
     return svg(W, H, "wide", HAND_TITLE, HAND_ALT, "ho", "".join(o))
 
 
@@ -471,7 +471,7 @@ def handoff_narrow() -> str:
     o.append(f'<path class="hair" d="M4 762H336"/>')
     o.append(g(tl.show(12.0, dx=-10), t(6, 790, '› afm_summarize { "path": "~/.ssh/id_ed25519" }', "mono", 10.5, weight=600)))
     o.append(g(tl.show(12.8), cross(12, 815) + t(26, 819, "refused before anything is read", "mono acc", 11, weight=600)
-               + t(6, 842, "Key and credential files are always refused.", "dim", 12)))
+               + t(6, 842, "Known key and credential files are refused.", "dim", 12)))
     return svg(W, H, "narrow", HAND_TITLE, HAND_ALT, "hn", "".join(o))
 
 
