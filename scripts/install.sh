@@ -8,7 +8,7 @@ DEST="${AFM_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$DEST" "$HOME/.local/share/afm-studio"
 cp "$BIN/afm" "$HOME/.local/share/afm-studio/afm"
 source scripts/signing.sh
-codesign --force --sign "$SIGN" -i dev.ry-ops.afm-studio.cli "$HOME/.local/share/afm-studio/afm"
+codesign --force $SIGN_FLAGS --sign "$SIGN" -i dev.ry-ops.afm-studio.cli "$HOME/.local/share/afm-studio/afm"
 echo "→ Signed $SIGN_NOTE"
 ln -sf "$HOME/.local/share/afm-studio/afm" "$DEST/afm"
 echo "✓ afm installed: $DEST/afm"

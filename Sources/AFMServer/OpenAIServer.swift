@@ -99,6 +99,16 @@ public final class OpenAIServer: @unchecked Sendable {
         self.token = token?.isEmpty == true ? nil : token
     }
 
+    /// nil when `port` isn't a usable TCP port.
+    public static func validPort(_ port: Int) -> UInt16? { UInt16(exactly: port).flatMap { $0 == 0 ? nil : $0 } }
+    public static let portMessage = "The port must be between 1 and 65535."
+
+    /// The model doesn't say why it stopped. An answer as long as the limit was cut off by it.
+    public static func finishReason(tokens: Int, limit: Int?) -> String {
+        if let limit, tokens >= limit { return "length" }
+        return "stop"
+    }
+
     public var baseURL: String { "http://127.0.0.1:\(port)/v1" }
 
     public func start() throws {
@@ -335,7 +345,8 @@ public final class OpenAIServer: @unchecked Sendable {
                         }
                         full = sent
                     }
-                    chunk([:], finish: "stop")
+                    let ct = opts.maxTokens == nil || schema != nil ? 0 : (try? await model.tokenCount(for: Prompt(full))) ?? 0
+                    chunk([:], finish: Self.finishReason(tokens: ct, limit: opts.maxTokens))
                     raw(c, Data("data: [DONE]\n\n".utf8), close: true)
                     History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: prompt, output: full, seconds: Date().timeIntervalSince(start)))
                 } else {
@@ -351,7 +362,7 @@ public final class OpenAIServer: @unchecked Sendable {
                     let ct = (try? await model.tokenCount(for: Prompt(text))) ?? 0
                     respond(c, 200, [
                         "id": id, "object": "chat.completion", "created": created, "model": modelName,
-                        "choices": [["index": 0, "message": ["role": "assistant", "content": text], "finish_reason": "stop"]],
+                        "choices": [["index": 0, "message": ["role": "assistant", "content": text], "finish_reason": Self.finishReason(tokens: schema == nil ? ct : 0, limit: opts.maxTokens)]],
                         "usage": ["prompt_tokens": max(0, pt - ct), "completion_tokens": ct, "total_tokens": pt],
                     ])
                     History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: prompt, output: text, seconds: Date().timeIntervalSince(start), outputTokens: ct))

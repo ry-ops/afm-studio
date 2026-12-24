@@ -101,19 +101,32 @@ public struct Recipe: Codable, Sendable, Hashable, Identifiable {
     public var strategy: LongStrategy { long ?? (isStructured ? .merge : .reduce) }
 
     public func defaults() -> [String: String] {
-        Dictionary(uniqueKeysWithValues: params.map { ($0.key, $0.defaultValue) })
+        Dictionary(params.map { ($0.key, $0.defaultValue) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Replaces `{{key}}` with the value and `{{key_json}}` with a JSON array of comma-separated values.
+    /// Reads the template once, so placeholders inside a value (a document about templates, say) stay as they are.
     public static func render(_ template: String, _ values: [String: String]) -> String {
-        var out = template
-        for (k, v) in values {
+        func value(_ name: String) -> String? {
+            if let v = values[name] { return v }
+            guard name.hasSuffix("_json"), let v = values[String(name.dropLast(5))] else { return nil }
             let items = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let json = "[" + items.map { JSONRender.quote($0) }.joined(separator: ",") + "]"
-            out = out.replacingOccurrences(of: "{{\(k)_json}}", with: json)
-            out = out.replacingOccurrences(of: "{{\(k)}}", with: v)
+            return "[" + items.map { JSONRender.quote($0) }.joined(separator: ",") + "]"
         }
-        return out
+        var out = ""
+        var rest = template[...]
+        while let open = rest.range(of: "{{") {
+            out += rest[..<open.lowerBound]
+            if let close = rest.range(of: "}}", range: open.upperBound..<rest.endIndex), let v = value(String(rest[open.upperBound..<close.lowerBound])) {
+                out += v
+                rest = rest[close.upperBound...]
+            } else {
+                // Not a placeholder: keep one brace and look again from the next.
+                out += "{"
+                rest = rest[rest.index(after: open.lowerBound)...]
+            }
+        }
+        return out + rest
     }
 }
 
@@ -139,26 +152,55 @@ public final class RecipeBook: @unchecked Sendable {
         return all().first { $0.id.lowercased() == key }
     }
 
-    public func userRecipes() -> [Recipe] {
+    public func userRecipes() -> [Recipe] { userFiles().map(\.recipe) }
+
+    /// Your recipes with the files they're in. A file's name needn't match its recipe's ID: people add and rename them by hand.
+    private func userFiles() -> [(url: URL, recipe: Recipe)] {
         let files = (try? FileManager.default.contentsOfDirectory(at: userDirectory, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
             guard let d = try? Data(contentsOf: url), var r = try? JSONDecoder().decode(Recipe.self, from: d) else { return nil }
             r.builtin = false
-            return r
+            return (url, r)
         }
     }
 
-    public func save(_ recipe: Recipe) throws {
+    private func files(for id: String) -> [URL] {
+        userFiles().filter { $0.recipe.id.lowercased() == id.lowercased() }.map(\.url)
+    }
+
+    /// Saves a recipe. `original` is the ID it had when editing began, or nil for a new one.
+    /// Throws rather than replace a different recipe of yours that has the same ID.
+    public func save(_ recipe: Recipe, replacing original: String? = nil) throws {
         var r = recipe
+        r.id = r.id.trimmingCharacters(in: .whitespacesAndNewlines)
         r.builtin = nil
+        guard !r.id.isEmpty else { throw AFMError(code: "recipe_id", message: "Give the recipe an ID.") }
+        let same = files(for: r.id)
+        let renamed = original?.lowercased() != r.id.lowercased()
+        if renamed, !same.isEmpty {
+            throw AFMError(code: "recipe_exists", message: "You already have a recipe with the ID \(r.id).", suggestion: "Choose another ID.")
+        }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try enc.encode(r).write(to: userDirectory.appendingPathComponent(Self.fileName(r.id)), options: .atomic)
+        // The last file with an ID is the one in use (see `all`).
+        let target = same.last ?? freeFile(for: r.id)
+        try enc.encode(r).write(to: target, options: .atomic)
+        if renamed, let original { try delete(original) }
+    }
+
+    /// A file name that isn't taken. "my recipe" and "my-recipe" are different IDs but give the same name.
+    private func freeFile(for id: String) -> URL {
+        let first = userDirectory.appendingPathComponent(Self.fileName(id))
+        var url = first, n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = userDirectory.appendingPathComponent("\(first.deletingPathExtension().lastPathComponent)-\(n).json")
+            n += 1
+        }
+        return url
     }
 
     public func delete(_ id: String) throws {
-        let url = userDirectory.appendingPathComponent(Self.fileName(id))
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        for url in files(for: id) { try FileManager.default.removeItem(at: url) }
     }
 
     static func fileName(_ id: String) -> String {

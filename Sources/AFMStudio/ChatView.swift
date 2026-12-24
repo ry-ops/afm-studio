@@ -357,7 +357,7 @@ struct ChatInspector: View {
                         Label { VStack(alignment: .leading) { Text(t.title); Text(t.summary).font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: t.symbol) }
                     }
                 }
-                if let w = ToolKind.riskWarning(vm.tools) {
+                if let w = ToolKind.riskWarning(vm.tools, integrations: IntegrationRegistry.chatEnabled.map(\.id).filter(vm.integrations.contains)) {
                     Label(w, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
                 }
             }

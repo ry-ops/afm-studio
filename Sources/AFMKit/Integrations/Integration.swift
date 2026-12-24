@@ -77,6 +77,8 @@ public protocol AFMIntegration: Sendable {
     var symbol: String { get }
     var summary: String { get }
     var manifest: IntegrationManifest { get }
+    /// Its chat tools can return private data, such as private issues.
+    var readsPrivateData: Bool { get }
     func status() async -> IntegrationStatus
     var mcpTools: [IntegrationTool] { get }
     func modelTools(tracker: ToolCallTracker?) -> [any Tool]
@@ -87,6 +89,7 @@ public protocol AFMIntegration: Sendable {
 }
 
 extension AFMIntegration {
+    public var readsPrivateData: Bool { false }
     public var recipes: [Recipe] { [] }
     public func fetch(_ source: RecipeSource, values: [String: String], onProgress: (@Sendable (String) -> Void)?) async throws -> SourceMaterial? { nil }
 }

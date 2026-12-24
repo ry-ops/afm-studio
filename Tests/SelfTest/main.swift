@@ -40,6 +40,11 @@ await suite("Calculator") {
     check(try Calculator.evaluate("2 + 3 * 4") == 14, "precedence")
     check(try Calculator.evaluate("(2 + 3) * 4") == 20, "parentheses")
     check(try Calculator.evaluate("2 ^ 10") == 1024, "power")
+    check(try Calculator.evaluate("-2^2") == -4 && Calculator.evaluate("(-2)^2") == 4, "a sign applies after a power")
+    check(try Calculator.evaluate("2^-1") == 0.5 && Calculator.evaluate("2^3^2") == 512 && Calculator.evaluate("3 * -2") == -6, "negative powers, power towers and signed factors")
+    check(try Calculator.evaluate(String(repeating: "(", count: 50) + "7" + String(repeating: ")", count: 50)) == 7, "nested parentheses")
+    checkThrows("very deep nesting is refused, not a crash") { _ = try Calculator.evaluate(String(repeating: "(", count: 100_000) + "1") }
+    checkThrows("a very long run of signs is refused, not a crash") { _ = try Calculator.evaluate(String(repeating: "-", count: 100_000) + "1") }
     check(try Calculator.evaluate("-3 + sqrt(16)") == 1, "unary and functions")
     check(try Calculator.evaluate("1,250 * 2") == 2500, "thousands separators")
     check(try Calculator.evaluate("17.5% of 2340") == 409.5, "percent of")
@@ -91,6 +96,12 @@ await suite("Text utilities") {
     check(nested.contains("x") && !nested.contains("y"), "maxItems applies inside array items")
 
     check(Recipe.render("{{labels}} / {{labels_json}}", ["labels": "a, b ,c"]) == #"a, b ,c / ["a","b","c"]"#, "template rendering")
+    // Dictionary order changes from run to run, so one pass isn't proof: use enough values to make a repeat pass unlikely.
+    let echo = Dictionary(uniqueKeysWithValues: (0..<12).map { ("k\($0)", "{{k\(($0 + 1) % 12)}}") })
+    check(Recipe.render("{{k0}}{{k5}}{{k11}}", echo) == "{{k1}}{{k6}}{{k0}}", "placeholders inside a value are left alone")
+    check(Recipe.render("{{{x}}} {{nope}} {{ {{x}}", ["x": "1"]) == "{1} {{nope}} {{ 1", "unknown placeholders and stray braces are kept")
+    let twice = Recipe(id: "t", title: "T", summary: "", instructions: "", params: [RecipeParam(key: "a", label: "A", defaultValue: "1"), RecipeParam(key: "a", label: "A", defaultValue: "2")])
+    check(twice.defaults() == ["a": "1"], "a parameter listed twice doesn't crash")
     check(WebText.strip("<html><head><title>x</title></head><body><script>bad()</script><p>Hello &amp; welcome</p></body></html>") == "Hello & welcome", "HTML stripping")
     checkThrows("reading /etc is refused") { _ = try FileAccess.resolve("/etc/hosts") }
     checkThrows("path traversal is refused") { _ = try FileAccess.resolve("~/../../etc/hosts") }
@@ -420,6 +431,50 @@ await suite("Servers") {
     check(cap.lines.count == atPath + 1 && cap.lines[atPath].contains("sensitive_path"), "afm_structured reports a path it can't read")
 }
 
+await suite("Saved recipes") {
+    let book = RecipeBook()
+    func mine(_ id: String, _ title: String) -> Recipe { Recipe(id: id, title: title, summary: "", instructions: "") }
+    func titles() -> [String] { book.userRecipes().map(\.title).sorted() }
+    try book.save(mine("my-recipe", "One"))
+    checkThrows("a second recipe with the same ID is refused") { try book.save(mine("My-Recipe", "Two")) }
+    check(titles() == ["One"], "the first recipe is kept")
+    try book.save(mine("my recipe", "Three"))
+    check(titles() == ["One", "Three"], "IDs that give the same file name get their own files")
+    try book.save(mine("my-recipe", "One, edited"), replacing: "my-recipe")
+    check(titles() == ["One, edited", "Three"], "editing updates the recipe in place")
+    try book.save(mine("renamed", "Renamed"), replacing: "my-recipe")
+    check(titles() == ["Renamed", "Three"], "changing the ID renames the recipe")
+    checkThrows("renaming onto another recipe is refused") { try book.save(mine("my recipe", "Clash"), replacing: "renamed") }
+    checkThrows("an empty ID is refused") { try book.save(mine("  ", "Blank")) }
+
+    // A file added by hand, whose name isn't its ID.
+    try JSONEncoder().encode(mine("by-hand", "By hand")).write(to: book.userDirectory.appendingPathComponent("downloaded (1).json"))
+    try book.save(mine("by-hand", "By hand, edited"), replacing: "by-hand")
+    check(titles() == ["By hand, edited", "Renamed", "Three"], "a recipe in a file with another name can be edited")
+    for id in ["by-hand", "renamed", "my recipe"] { try book.delete(id) }
+    check(titles().isEmpty, "recipes are deleted whatever their file is called")
+}
+
+await suite("Deleted chats") {
+    let store = SessionStore.shared
+    let engine = ChatEngine(record: ChatSessionRecord(id: "to-delete", title: "Mine"))
+    check(!engine.isDeleted, "a chat that was never saved isn't deleted")
+    engine.update { $0.title = "Saved" }
+    check(store.load("to-delete")?.title == "Saved", "a new chat is saved")
+    let opened = ChatEngine.open(id: "to-delete")
+    store.delete("to-delete")
+    engine.update { $0.title = "Back again" }
+    opened.reset()
+    check(!store.exists("to-delete") && engine.isDeleted && opened.isDeleted, "an open chat doesn't come back after it's deleted")
+}
+
+await suite("API server limits") {
+    check(OpenAIServer.validPort(11535) == 11535 && OpenAIServer.validPort(65535) == 65535, "ordinary ports")
+    check([0, -1, 70000].allSatisfy { OpenAIServer.validPort($0) == nil }, "ports out of range are refused, not a crash")
+    check(OpenAIServer.finishReason(tokens: 20, limit: 20) == "length", "an answer cut off by max_tokens says so")
+    check(OpenAIServer.finishReason(tokens: 5, limit: 20) == "stop" && OpenAIServer.finishReason(tokens: 5000, limit: nil) == "stop", "a complete answer")
+}
+
 await suite("MCP cancellation") {
     final class Capture: @unchecked Sendable {
         private var stored: [String] = []
@@ -474,6 +529,7 @@ await suite("Claude wiring") {
     checkThrows("rejects non-Anthropic keys") { try ClaudeKeychain.save("hunter2") }
     check(ClaudeKeychain.masked("sk-ant-api03-abcdefghijklmnop9f2c") == "sk-ant-api…9f2c", "key masking")
     check(ClaudeModel.find("claude-haiku-5-5").supportsFallbacks == false && ClaudeModel.find("nope").id == ClaudeModel.defaultID, "model table")
+    check(ClaudeModel.find("claude-opus-5-6").supportsFallbacks && ClaudeModel.find("claude-fable-5-2").inputPerMTok == 8, "current models are listed")
 }
 
 await suite("Integrations") {
@@ -502,6 +558,12 @@ await suite("Integrations") {
     check(IntegrationRegistry.mcpTools.isEmpty && IntegrationRegistry.chatEnabled.count == 1, "Claude switch is separate from chat")
     IntegrationRegistry.setPrefs(gh) { $0 = IntegrationPrefs() }
     check(IntegrationRegistry.isEnabled(gh) == false, "turned back off")
+
+    // Reading private GitHub data and fetching web pages in one chat needs a warning.
+    check(ToolKind.riskWarning([.fetchURL], integrations: [gh])?.contains("GitHub") == true, "GitHub with web fetch warns")
+    check(ToolKind.riskWarning([.fetchURL], integrations: ["jev"]) == nil && ToolKind.riskWarning([.calculator], integrations: [gh]) == nil, "no warning without both")
+    do { _ = try LocalRepo(forClaude: "/private/etc"); check(false, "Claude can't name a checkout outside your home folder") }
+    catch { check(AFMError.from(error).code == "forbidden", "Claude can't name a checkout outside your home folder") }
 
     // The app holds its settings in memory while the CLI edits the file.
     IntegrationRegistry.setPrefs(gh) { $0.enabled = true }

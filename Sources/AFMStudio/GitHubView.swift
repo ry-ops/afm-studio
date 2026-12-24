@@ -60,6 +60,7 @@ final class GitHubState {
 struct GitHubView: View {
     @Environment(AppState.self) private var app
     var gh: GitHubState { app.github }
+    @ViewState private var checkout: String?
 
     var body: some View {
         if app.settings.integrationPrefs["github"]?.enabled != true {
@@ -162,19 +163,20 @@ struct GitHubView: View {
             case .writeups:
                 Text("Works on a local checkout: drafts the PR description for your current branch, or release notes since the last tag.")
                     .font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    TextField("Local repo folder", text: $gh.localPath).textFieldStyle(.roundedBorder)
-                    Button("Choose…") {
-                        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
-                        if p.runModal() == .OK, let u = p.url { gh.localPath = u.path; remember(u.path) }
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        TextField("Local repo folder", text: $gh.localPath).textFieldStyle(.roundedBorder)
+                        Button("Choose…") {
+                            let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false
+                            if p.runModal() == .OK, let u = p.url { gh.localPath = u.path; remember(u.path) }
+                        }
                     }
+                    if !gh.settings.localRepos.isEmpty {
+                        Menu("Recent folders") { ForEach(gh.settings.localRepos, id: \.self) { p in Button(p) { gh.localPath = p } } }.fixedSize()
+                    }
+                    if let checkout { Text(checkout).font(.caption).foregroundStyle(.secondary) }
                 }
-                if !gh.settings.localRepos.isEmpty {
-                    Menu("Recent folders") { ForEach(gh.settings.localRepos, id: \.self) { p in Button(p) { gh.localPath = p } } }.fixedSize()
-                }
-                if let repo = try? LocalRepo(path: gh.localPath) {
-                    Text("On \(repo.currentBranch) · default \(repo.defaultBranch)\(repo.githubSlug.map { " · \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
-                }
+                .task(id: gh.localPath) { await describeCheckout(gh.localPath) }
                 TextField("Base branch (default: the repo's default)", text: $gh.base).textFieldStyle(.roundedBorder)
                 HStack {
                     runButton("Draft PR Description", "text.badge.plus") { s in
@@ -205,6 +207,17 @@ struct GitHubView: View {
             .fixedSize()
             .disabled(gh.repos.isEmpty)
         }
+    }
+
+    /// Runs git in the background, once typing pauses.
+    func describeCheckout(_ path: String) async {
+        checkout = nil
+        guard !path.isEmpty, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+        let found = await Task.detached { () -> String? in
+            guard let repo = try? LocalRepo(path: path) else { return nil }
+            return "On \(repo.currentBranch) · default \(repo.defaultBranch)\(repo.githubSlug.map { " · \($0)" } ?? "")"
+        }.value
+        if !Task.isCancelled { checkout = found }
     }
 
     func remember(_ path: String) {

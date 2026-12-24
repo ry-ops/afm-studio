@@ -31,6 +31,9 @@ public enum Calculator {
     struct Parser {
         let chars: [Character]
         var i = 0
+        /// Nested parentheses, signs and powers so far. Limited, because each level uses stack space.
+        var depth = 0
+        static let maxDepth = 100
         init(chars: [Character]) { self.chars = chars }
 
         mutating func skip() { while i < chars.count && chars[i].isWhitespace { i += 1 } }
@@ -43,23 +46,27 @@ public enum Calculator {
             }
         }
         mutating func term() throws -> Double {
-            var v = try power()
+            var v = try unary()
             while true {
-                if eat("*") { v *= try power() }
-                else if eat("/") { let d = try power(); if d == 0 { throw CalcError(errorDescription: "Division by zero") }; v /= d }
-                else if eat("%") { let d = try power(); if d == 0 { throw CalcError(errorDescription: "Modulo by zero") }; v = v.truncatingRemainder(dividingBy: d) }
+                if eat("*") { v *= try unary() }
+                else if eat("/") { let d = try unary(); if d == 0 { throw CalcError(errorDescription: "Division by zero") }; v /= d }
+                else if eat("%") { let d = try unary(); if d == 0 { throw CalcError(errorDescription: "Modulo by zero") }; v = v.truncatingRemainder(dividingBy: d) }
                 else { return v }
             }
         }
-        mutating func power() throws -> Double {
-            let b = try unary()
-            if eat("^") { return pow(b, try power()) }
-            return b
-        }
+        /// A sign applies after a power, as in ordinary math: -2^2 is -4, and 2^-1 is 0.5.
         mutating func unary() throws -> Double {
+            depth += 1
+            defer { depth -= 1 }
+            if depth > Self.maxDepth { throw CalcError(errorDescription: "The expression is nested too deeply") }
             if eat("-") { return -(try unary()) }
             if eat("+") { return try unary() }
-            return try primary()
+            return try power()
+        }
+        mutating func power() throws -> Double {
+            let b = try primary()
+            if eat("^") { return pow(b, try unary()) }
+            return b
         }
         mutating func primary() throws -> Double {
             skip()

@@ -51,6 +51,10 @@ final class AppState {
             let fresh = SessionStore.shared.list()
             if fresh.map({ "\($0.id)\($0.updated)" }) != sessions.map({ "\($0.id)\($0.updated)" }) {
                 sessions = fresh
+                for (id, m) in chatModels where !m.busy && m.engine.isDeleted {   // deleted in Terminal
+                    chatModels[id] = nil
+                    if pane == .chat(id) { pane = fresh.first.map { .chat($0.id) } ?? .recipes }
+                }
                 for s in fresh where chatModels[s.id]?.busy == false { chatModels[s.id]?.reloadIfChanged(s) }
             }
             reloadSettings()
@@ -115,7 +119,8 @@ final class ServerController {
 
     func start(port: Int, token: String?) {
         stop()
-        let s = OpenAIServer(port: UInt16(clamping: port), token: token)
+        guard let port = OpenAIServer.validPort(port) else { error = OpenAIServer.portMessage; return }
+        let s = OpenAIServer(port: port, token: token)
         s.onLog = { line in Task { @MainActor in self.append(line) } }
         s.onState = { ok, err in Task { @MainActor in self.running = ok; self.error = err } }
         do { try s.start(); server = s } catch { self.error = AFMError.from(error).message }

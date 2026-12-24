@@ -73,7 +73,7 @@ struct QuickAskView: View {
     func ask() {
         let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !p.isEmpty, !running else { return }
-        start("Answer") {
+        start("Answer", input: p) {
             try await AFM.run(GenerationRequest(prompt: p, tools: ToolKind.safeDefaults), onPartial: { s in Task { @MainActor in output = s } })
         }
     }
@@ -81,12 +81,12 @@ struct QuickAskView: View {
     func runRecipe(_ id: String, params: [String: String], label: String) {
         let clip = Pasteboard.string
         guard !clip.isEmpty, let r = RecipeBook.shared.find(id) else { output = "The clipboard is empty."; return }
-        start(label) {
+        start(label, input: clip) {
             try await RecipeRunner.run(r, input: clip, params: params, onPartial: { s in Task { @MainActor in output = s } })
         }
     }
 
-    func start(_ title: String, _ op: @escaping () async throws -> GenerationResult) {
+    func start(_ title: String, input: String, _ op: @escaping () async throws -> GenerationResult) {
         running = true
         output = ""
         label = title
@@ -94,7 +94,7 @@ struct QuickAskView: View {
             do {
                 let r = try await op()
                 output = r.text
-                History.append(HistoryEntry(source: "studio", kind: "quick", title: title, input: prompt, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
+                History.append(HistoryEntry(source: "studio", kind: "quick", title: title, input: input, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
             } catch {
                 if !Task.isCancelled { output = AFMError.from(error).fullDescription }
             }

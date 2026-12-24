@@ -65,6 +65,7 @@ struct RootView: View {
 
 struct Sidebar: View {
     @Environment(AppState.self) private var app
+    @ViewState private var deleting: ChatSessionRecord?
 
     var body: some View {
         @Bindable var app = app
@@ -81,7 +82,7 @@ struct Sidebar: View {
                     }
                     .tag(Pane.chat(s.id))
                     .contextMenu {
-                        Button("Delete Chat", systemImage: "trash", role: .destructive) { app.deleteChat(s.id) }
+                        Button("Delete Chat…", systemImage: "trash", role: .destructive) { deleting = s }
                     }
                 }
             } header: {
@@ -116,6 +117,9 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .confirmationDialog("Delete \"\(deleting?.title ?? "")\"?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { s in
+            Button("Delete Chat", role: .destructive) { app.deleteChat(s.id) }
+        } message: { _ in Text("You can't undo this.") }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 UpdateBadge()

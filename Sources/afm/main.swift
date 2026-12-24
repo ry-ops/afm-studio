@@ -456,7 +456,7 @@ func cmdMCP(_ a: Args) async {
 
 func cmdServe(_ a: Args) async {
     requireModel()
-    let port = UInt16(a.port ?? AFMSettings.load().serverPort)
+    guard let port = OpenAIServer.validPort(a.port ?? AFMSettings.load().serverPort) else { fail(OpenAIServer.portMessage, code: 2) }
     let server = OpenAIServer(port: port, token: a.token)
     server.onLog = { line in eprint(dim("[\(ISO8601DateFormatter().string(from: Date()))] \(line)", tty: stderrTTY)) }
     do { try server.start() } catch { fail(error) }
@@ -496,6 +496,10 @@ func cmdChat(_ a: Args) async {
         if isNew, r.integrations == nil { r.integrations = ChatSessionRecord.defaultIntegrations }
         if let s = a.system { r.instructions = s }
         if !a.tools.isEmpty { r.tools = a.tools }
+        // Files with web fetch was already warned about when the options were read.
+        if ToolKind.riskWarning(r.tools) == nil, let w = ToolKind.riskWarning(r.tools, integrations: r.integrations ?? []) {
+            eprint(paint("afm: warning: ", "33", tty: stderrTTY) + w)
+        }
         r.options = a.options
         r.config = a.config
     }

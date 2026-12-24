@@ -17,6 +17,9 @@ public struct LocalRepo: Sendable {
         }
     }
 
+    /// A checkout Claude named over MCP. It has the same limits as `path`: your home folder and AFM_ALLOWED_PATHS.
+    public init(forClaude path: String) throws { try self.init(path: FileAccess.resolve(path).path) }
+
     @discardableResult
     public func git(_ args: [String]) throws -> String {
         let p = Process()
