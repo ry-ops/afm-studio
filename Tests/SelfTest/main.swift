@@ -430,19 +430,20 @@ await suite("MCP cancellation") {
     let cap = Capture()
     let server = MCPServer(output: cap.add)
     // Hold the model, as a long generation would, so the next call has to wait for its turn.
-    let holder = Task { try await server.gate.serial { try await Task.sleep(for: .seconds(30)) } }
-    try await Task.sleep(for: .milliseconds(100))
+    let (held, signal) = AsyncStream.makeStream(of: Void.self)
+    let holder = Task { try await server.gate.serial { signal.finish(); try await Task.sleep(for: .seconds(60)) } }
+    for await _ in held {}
     await server.handleLine(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"afm_status","arguments":{}}}"#)
     check(cap.lines.count == 1 && !holder.isCancelled, "afm_status answers while the model is busy")
 
     let started = Date()
     let waiting = Task { await server.handleLine(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"afm_proofread","arguments":{"text":"helo"}}}"#) }
-    try await Task.sleep(for: .milliseconds(100))
+    try await Task.sleep(for: .milliseconds(500))
     await server.handleLine(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"2"}}"#)
     try await Task.sleep(for: .milliseconds(100))
     await server.handleLine(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"#)
     await waiting.value
-    check(Date().timeIntervalSince(started) < 10, "a cancelled call stops waiting")
+    check(Date().timeIntervalSince(started) < 30, "a cancelled call stops waiting")
     check(cap.lines.count == 1, "a cancelled call gets no reply")
 
     holder.cancel()

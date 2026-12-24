@@ -435,7 +435,7 @@ swift run afm-selftest            # unit checks, plus a live model check when Ap
 swift run afm-selftest --offline  # skip the live check
 ```
 
-The self-test is a plain executable because Swift Testing doesn't run under the Command Line Tools alone. It needs no Xcode.
+The self-test is a plain executable because Swift Testing doesn't run under the Command Line Tools alone. It needs no Xcode. Every pull request builds the app and runs the offline checks on GitHub's macOS 27 runner.
 
 Data such as chats, recipes, history and settings lives in `~/Library/Application Support/AFMStudio`. Set `AFM_HOME` to use a different folder.
 
