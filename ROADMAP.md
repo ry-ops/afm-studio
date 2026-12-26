@@ -197,7 +197,7 @@ What stays is what the model is good at, reachable from the app, the `afm` comma
 
 AFM Studio now requires macOS 27, so these can use the macOS 27 SDK directly.
 
-- **Image input.** Attach images in chat, recipes and batch runs, and accept image content in the OpenAI-compatible API and MCP tools.
+- **Image input.** Done for chat, `afm`, the MCP tools and the OpenAI-compatible API. Next: recipes, batch runs and the Structured Output pane.
 - **Private Cloud Compute model.** Offer Apple's server model alongside the on-device one. It starts off, like every feature that uses the network, with a clear label wherever a request leaves the Mac.
 - **Dynamic Profiles.** Switch model, tools and instructions within one chat, for example handing a hard step to the server model.
 - **Evaluations.** Run a recipe against saved test cases and report regressions, and add an `afm eval` command.

@@ -2,7 +2,9 @@
 //   swift run afm-selftest            (unit checks plus a live model check when available)
 //   swift run afm-selftest --offline  (skip the live model check)
 import Foundation
+import CoreText
 import FoundationModels
+import ImageIO
 import AFMKit
 import AFMServer
 
@@ -387,6 +389,55 @@ await suite("Saved recipes") {
     check(titles().isEmpty, "recipes are deleted whatever their file is called")
 }
 
+/// A PNG with `text` drawn in black, on white or on a transparent background.
+func picture(_ text: String, width: Int = 420, height: Int = 200, clear: Bool = false) -> Data {
+    let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    if !clear { ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height)) }
+    let font = CTFontCreateWithName("Helvetica" as CFString, 24, nil)
+    for (i, line) in text.components(separatedBy: "\n").enumerated() {
+        ctx.textPosition = CGPoint(x: 20, y: height - 40 - i * 36)
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: line, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])), ctx)
+    }
+    let out = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+    CGImageDestinationFinalize(dest)
+    return out as Data
+}
+
+func errorCode(_ op: () throws -> Void) -> String? {
+    do { try op(); return nil } catch { return AFMError.from(error).code }
+}
+
+await suite("Images") {
+    let png = picture("Harbor Hardware\nTotal 20.07")
+    let img = try ImageInput(data: png, name: "receipt.png")
+    check(img.cgImage.width == 420 && img.cgImage.height == 200, "a small image keeps its size")
+    let big = try ImageInput(data: picture("x", width: 5000, height: 1000), name: "big.png")
+    check(big.cgImage.width == 2048, "a large image is scaled down")
+    let read = await img.recognizedText()
+    check(read.contains("Harbor Hardware") && read.contains("20.07"), "Vision reads the text")
+    let clear = await (try ImageInput(data: picture("Harbor Hardware", clear: true), name: "clear.png")).recognizedText()
+    check(clear.contains("Harbor"), "dark text on a transparent background stays readable")
+    check(errorCode { _ = try ImageInput(data: Data("not an image".utf8), name: "a.png") } == "bad_image", "a file that isn't an image")
+    check(errorCode { _ = try ImageInput(dataURL: "https://example.com/a.png", name: "a") } == "remote_image", "web addresses are refused")
+    check(errorCode { _ = try ImageInput(dataURL: "data:image/png;base64,@@@", name: "a") } == "bad_image", "a broken data URL")
+    check(errorCode { _ = try ImageInput.load(paths: ["~/.ssh/id_ed25519"]) } == "sensitive_path", "secret files are refused as images")
+    check(errorCode { _ = try ImageInput.load(paths: ["/etc/hosts"]) } == "forbidden", "images outside the home folder are refused")
+    check(errorCode { try ImageInput.checkCount(5) } == "too_many_images", "at most four images")
+
+    let url = "data:image/png;base64," + png.base64EncodedString()
+    check(try OpenAIServer.images([["type": "text", "text": "hi"], ["type": "image_url", "image_url": ["url": url]]]).count == 1, "OpenAI image content")
+    check(errorCode { _ = try OpenAIServer.images([["type": "input_audio"]]) } == "unsupported_content", "audio content is an error")
+    check(try OpenAIServer.images("plain text").isEmpty, "text content has no images")
+
+    let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","role":"user","text":"hi","date":0,"tools":[]}"#
+    check(try JSONDecoder().decode(ChatMessage.self, from: Data(old.utf8)).images == nil, "messages saved before images still load")
+    let store = SessionStore.shared
+    check(store.imageURL("a", "../../settings.json").path.hasSuffix("/images/a/settings.json"), "an image name can't leave the chat's folder")
+}
+
 await suite("Deleted chats") {
     let store = SessionStore.shared
     let engine = ChatEngine(record: ChatSessionRecord(id: "to-delete", title: "Mine"))
@@ -473,6 +524,24 @@ if !CommandLine.arguments.contains("--offline") {
             check(r.isJSON && r.text.contains("positive"), "structured sentiment")
             let calc = try await AFM.run(GenerationRequest(prompt: "Use the calculator: what is 23 * 47?", tools: [.calculator]))
             check(calc.text.contains("1081") || calc.text.contains("1,081"), "tool calling")
+        }
+        await suite("Live images") {
+            let img = try ImageInput(data: picture("Harbor Hardware\nTotal 20.07"), name: "receipt.png")
+            let schema = try JSONSchemaConverter.schema(from: JSONSchemaConverter.jsonSchema(fromFields: "shop:string, total:number", title: "Receipt"))
+            let r = try await AFM.run(GenerationRequest(prompt: "Extract the shop and the total.", options: GenOptions(sampling: .greedy), schema: schema, images: [img]))
+            check(r.text.contains("Harbor") && r.text.contains("20.07"), "fields from an image")
+
+            let store = SessionStore.shared
+            let engine = ChatEngine(record: ChatSessionRecord(id: "pictures", title: "Pictures", tools: []))
+            _ = try await engine.send("", images: [img])
+            let ref = engine.record.messages.first?.images?.first
+            check(engine.record.messages.first?.text == ImageInput.defaultPrompt, "an image without text asks for a description")
+            check(ref.map { FileManager.default.fileExists(atPath: store.imageURL("pictures", $0.file).path) } == true, "the chat keeps its image")
+            let again = ChatEngine.open(id: "pictures")
+            let reply = try await again.send("What is the shop's name? Reply with the name only.")
+            check(reply.text.contains("Harbor"), "a reopened chat still sees the image")
+            store.delete("pictures")
+            check(ref.map { FileManager.default.fileExists(atPath: store.imageURL("pictures", $0.file).path) } == false, "deleting the chat deletes its image")
         }
     } else {
         print("– Live model (skipped: Apple Intelligence unavailable)")

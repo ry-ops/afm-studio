@@ -18,6 +18,7 @@ struct Args {
     var stream: Bool?
     var json = false
     var file: String?
+    var images: [String] = []
     var tools: [ToolKind] = []
     var schema: String?
     var fields: String?
@@ -70,6 +71,7 @@ func parseArgs(_ raw: [String]) -> Args {
         case "--no-stream": a.stream = false
         case "--json": a.json = true
         case "-f", "--file": a.file = value(arg)
+        case "-i", "--image": a.images.append(value(arg))
         case "--tool":
             let v = value(arg)
             if v == "all" { a.tools = ToolKind.allCases }
@@ -110,6 +112,13 @@ func readFileArg(_ path: String) -> String {
     let p = (path as NSString).expandingTildeInPath
     guard let s = try? String(contentsOfFile: p, encoding: .utf8) else { fail("can't read \(path)") }
     return s
+}
+
+func loadImages(_ paths: [String]) -> [ImageInput] {
+    do {
+        try ImageInput.checkCount(paths.count)
+        return try paths.map { try ImageInput(file: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
+    } catch { fail(error) }
 }
 
 /// Positional text, then --file, then stdin, joined.
@@ -191,6 +200,7 @@ let help = """
   --permissive          Looser guardrails for transforming your own text
   --tagging             Content-tagging model
   --tool NAME[,NAME]    Let the model call tools (safe, all, datetime, calculator, ...)
+  -i, --image PATH      Add a picture to ask, extract or chat (up to \(ImageInput.maxCount))
   -f, --file PATH       Read input from a file -p, --param K=V      Recipe parameter
   --json                Machine-readable output --stats             Timing and token stats
   --stream / --no-stream (streams by default in a terminal)
@@ -201,11 +211,14 @@ let help = """
   afm run summarize -f report.md -p style="an executive summary"
   pbpaste | afm run translate -p language=Japanese
   afm extract --fields "vendor:string, total:number, items:[string]" < receipt.txt
+  afm -i receipt.jpg "What did I spend the most on?"
   afm --tool safe "What's 17.5% of 2,340, and what day is it?"
 """
 
 func cmdAsk(_ a: Args) async {
-    let prompt = gatherInput(a, positionals: a.positionals)
+    let images = loadImages(a.images)
+    var prompt = gatherInput(a, positionals: a.positionals)
+    if prompt.isEmpty, !images.isEmpty { prompt = ImageInput.defaultPrompt }
     if prompt.isEmpty { out(help); exit(2) }
     requireModel()
     let streaming = shouldStream(a)
@@ -214,11 +227,11 @@ func cmdAsk(_ a: Args) async {
         let partial: (@Sendable (String) -> Void)? = streaming ? printer : nil
         var toolLog: (@Sendable (String) -> Void)? = nil
         if a.stats { toolLog = { line in eprint(dim("  ⚙︎ " + line, tty: stderrTTY)) } }
-        let req = GenerationRequest(prompt: prompt, instructions: a.system, options: a.options, config: a.config, tools: a.tools)
+        let req = GenerationRequest(prompt: prompt, instructions: a.system, options: a.options, config: a.config, tools: a.tools, images: images)
         let r = try await AFM.run(req, onPartial: partial, onTool: toolLog)
         if streaming { out("") }
         printResult(r, a: a, streamed: streaming)
-        History.append(HistoryEntry(source: "cli", kind: "ask", title: String(prompt.prefix(60)), input: prompt, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
+        History.append(HistoryEntry(source: "cli", kind: "ask", title: String(prompt.prefix(60)), input: ImageInput.historyText(prompt, images), output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
     } catch { if streaming { out("") }; fail(error) }
 }
 
@@ -253,16 +266,28 @@ func cmdExtract(_ a: Args) async {
         do { schemaText = JSONSchemaConverter.jsonText(try JSONSchemaConverter.jsonSchema(fromFields: f, title: "Extraction")) } catch { fail(error) }
     } else { fail("give --fields SPEC or --schema FILE", code: 2) }
     let input = gatherInput(a, positionals: a.positionals)
-    if input.isEmpty { fail("no input text", hint: "Pass text, --file PATH, or pipe into afm.", code: 2) }
+    let images = loadImages(a.images)
+    if input.isEmpty && images.isEmpty { fail("no input text", hint: "Pass text, --file PATH, --image PATH, or pipe into afm.", code: 2) }
     requireModel()
     let recipe = Recipe(id: "_extract", title: "Extract", summary: "",
                         instructions: a.system ?? "You extract information from text into the requested fields. Use only information in the text. Use an empty string or empty list when something isn't present.",
                         template: "Extract the requested fields from this text.\n\nText:\n\"\"\"\n{{input}}\n\"\"\"",
                         schema: schemaText, temperature: 0.1, permissive: true, long: .merge)
     do {
-        let r = try await RecipeRunner.run(recipe, input: input, options: a.options, config: a.config)
+        let r: GenerationResult
+        if images.isEmpty {
+            r = try await RecipeRunner.run(recipe, input: input, options: a.options, config: a.config)
+        } else {
+            var options = a.options
+            if options.temperature == nil { options.temperature = 0.1 }
+            var config = a.config
+            config.guardrails = .permissive
+            let prompt = "Extract the requested fields from the image." + (input.isEmpty ? "" : "\n\n" + input)
+            r = try await AFM.run(GenerationRequest(prompt: prompt, instructions: a.system ?? "You extract information from images into the requested fields. Use only what the image shows. Use an empty string or empty list when something isn't present.",
+                                                    options: options, config: config, schema: try JSONSchemaConverter.schema(fromJSON: schemaText), images: images))
+        }
         printResult(r, a: a, streamed: false)
-        History.append(HistoryEntry(source: "cli", kind: "extract", title: "Extract", input: input, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
+        History.append(HistoryEntry(source: "cli", kind: "extract", title: "Extract", input: ImageInput.historyText(input, images), output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
     } catch { fail(error) }
 }
 
@@ -449,6 +474,7 @@ func cmdChat(_ a: Args) async {
         r.options = a.options
         r.config = a.config
     }
+    var images = loadImages(a.images)
     let resumed = engine.record.messages.contains { $0.role == .user }
     out(bold("afm chat") + dim("  session \(id)\(resumed ? " (resumed, \(engine.record.messages.count) messages)" : "")  ·  /help for commands"))
     while true {
@@ -462,6 +488,7 @@ func cmdChat(_ a: Args) async {
             case "/exit", "/quit", "/q": return
             case "/help":
                 out(dim("""
+                /image PATH       add a picture to your next message
                 /reset            clear the conversation
                 /system TEXT      set instructions
                 /tokens           context usage
@@ -470,6 +497,13 @@ func cmdChat(_ a: Args) async {
                 /export           print the chat as Markdown
                 /exit             leave (the chat is saved; resume with --session \(id))
                 """))
+            case "/image":
+                guard parts.count > 1 else { out(dim("Give a path: /image ~/Desktop/photo.jpg")); continue }
+                do {
+                    try ImageInput.checkCount(images.count + 1)
+                    images.append(try ImageInput(file: URL(fileURLWithPath: (parts[1] as NSString).expandingTildeInPath)))
+                    out(dim("Added \(images.last!.name). It goes with your next message."))
+                } catch { eprint(warn(AFMError.from(error).fullDescription)) }
             case "/reset": engine.reset(); out(dim("Cleared."))
             case "/system":
                 engine.update { $0.instructions = parts.count > 1 ? parts[1] : ChatSessionRecord.defaultInstructions }
@@ -487,9 +521,10 @@ func cmdChat(_ a: Args) async {
         }
         let printer = streamPrinter()
         do {
-            let msg = try await engine.send(text, onPartial: printer,
+            let msg = try await engine.send(text, images: images, onPartial: printer,
                                             onTool: { eprint(dim("  ⚙︎ \($0)", tty: stderrTTY)) },
                                             onNotice: { eprint(dim("  ↺ \($0)", tty: stderrTTY)) })
+            images = []
             out("")
             if a.stats { eprint(dim(String(format: "  %.1fs · %d tokens", msg.seconds ?? 0, msg.tokens ?? 0), tty: stderrTTY)) }
         } catch {
@@ -515,6 +550,10 @@ if let first = args.positionals.first, commands.contains(first) {
     args.positionals.removeFirst()
 }
 if args.help || command == "help" { out(help); exit(0) }
+
+if !args.images.isEmpty, !["ask", "chat", "extract"].contains(command) {
+    fail("afm \(command) doesn't take images", hint: "--image works with ask, chat and extract.", code: 2)
+}
 
 switch command {
 case "version": out("afm \(AFMVersion.string)")

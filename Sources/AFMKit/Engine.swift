@@ -10,9 +10,10 @@ public struct GenerationRequest: Sendable {
     public var schema: GenerationSchema?
     public var includeSchemaInPrompt: Bool
     public var measureTokens: Bool
+    public var images: [ImageInput]
 
     public init(prompt: String, instructions: String? = nil, options: GenOptions = .default, config: ModelConfig = .default,
-                tools: [ToolKind] = [], schema: GenerationSchema? = nil, includeSchemaInPrompt: Bool = true, measureTokens: Bool = true) {
+                tools: [ToolKind] = [], schema: GenerationSchema? = nil, includeSchemaInPrompt: Bool = true, measureTokens: Bool = true, images: [ImageInput] = []) {
         self.prompt = prompt
         self.instructions = instructions
         self.options = options
@@ -21,6 +22,7 @@ public struct GenerationRequest: Sendable {
         self.schema = schema
         self.includeSchemaInPrompt = includeSchemaInPrompt
         self.measureTokens = measureTokens
+        self.images = images
     }
 }
 
@@ -84,6 +86,11 @@ public enum AFM {
         do {
             let model = req.config.makeModel()
             guard model.isAvailable else { throw AFMError.unavailable(.current()) }
+            if !req.images.isEmpty {
+                try ImageInput.checkCount(req.images.count)
+                try ImageInput.requireVision(model)
+            }
+            let prompt = req.images.isEmpty ? Prompt(req.prompt) : await ImageInput.makePrompt(req.images, prompt: req.prompt)
             let tracker = ToolCallTracker(onCall: onTool)
             let tools = ToolRegistry.make(req.tools, tracker: tracker)
             let instructions = req.instructions.flatMap { $0.isEmpty ? nil : Instructions($0) }
@@ -91,7 +98,7 @@ public enum AFM {
             var genOptions = req.options
             if genOptions.maxTokens == nil {
                 // Cap the reply at the room left in the context, so a runaway reply ends early instead of failing.
-                var used = (try? await model.tokenCount(for: Prompt(req.prompt))) ?? Chunker.estimate(req.prompt)
+                var used = (try? await model.tokenCount(for: prompt)) ?? Chunker.estimate(req.prompt) + 200 * req.images.count
                 if let i = req.instructions, !i.isEmpty { used += (try? await model.tokenCount(for: Instructions(i))) ?? Chunker.estimate(i) }
                 if let schema = req.schema { used += (try? await model.tokenCount(for: schema)) ?? 300 }
                 if !tools.isEmpty { used += (try? await model.tokenCount(for: tools)) ?? 150 * tools.count }
@@ -99,7 +106,6 @@ public enum AFM {
                 if room >= 64 { genOptions.maxTokens = room }
             }
             let opts = genOptions.generationOptions
-            let prompt = Prompt(req.prompt)
             let start = Date()
             var first: Double?
             var text = ""
