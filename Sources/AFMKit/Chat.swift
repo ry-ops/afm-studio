@@ -13,13 +13,21 @@ public struct ChatMessage: Codable, Identifiable, Sendable, Equatable, Hashable 
     /// What the model sees for this message when it differs from `text`: notes standing in for a message
     /// too long for the context. `text` keeps what the person wrote.
     public var contextText: String?
+    /// Pictures sent with this message.
+    public var images: [ChatImage]?
 
-    public init(id: UUID = UUID(), role: Role, text: String, date: Date = Date(), seconds: Double? = nil, tokens: Int? = nil, tools: [String] = []) {
+    public init(id: UUID = UUID(), role: Role, text: String, date: Date = Date(), seconds: Double? = nil, tokens: Int? = nil, tools: [String] = [], images: [ChatImage]? = nil) {
         self.id = id; self.role = role; self.text = text; self.date = date; self.seconds = seconds; self.tokens = tokens; self.tools = tools
+        self.images = images
     }
 
     /// The text the model sees.
     public var modelText: String { contextText ?? text }
+
+    /// `modelText` with each picture replaced by its name and the text found in it, for summaries and estimates.
+    var plainText: String {
+        (images ?? []).map { "[Image \($0.name)\($0.text.isEmpty ? "" : ", with the text: \($0.text)")]\n" }.joined() + modelText
+    }
 }
 
 /// A saved conversation. Shared by the app, the CLI (`afm chat`) and the MCP server (`afm_chat`).
@@ -94,6 +102,27 @@ public final class SessionStore: @unchecked Sendable {
     public func delete(_ id: String) {
         lock.lock(); defer { lock.unlock() }
         try? FileManager.default.removeItem(at: url(id))
+        removeImages(id)
+    }
+
+    // MARK: Pictures
+
+    private func imageFolder(_ id: String) -> URL { AFMPaths.images.appendingPathComponent(Self.safe(id), isDirectory: true) }
+    /// Only the last part of `file` is used, so an edited chat file can't point outside its folder.
+    public func imageURL(_ id: String, _ file: String) -> URL { imageFolder(id).appendingPathComponent((file as NSString).lastPathComponent) }
+
+    /// Saves a picture for a chat. Does nothing if the chat has been deleted.
+    func saveImage(_ image: ImageInput, as ref: ChatImage, in id: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard exists(id), let data = image.jpegData else { return }
+        try? FileManager.default.createDirectory(at: imageFolder(id), withIntermediateDirectories: true)
+        try? data.write(to: imageURL(id, ref.file), options: .atomic)
+    }
+
+    func removeImage(_ id: String, _ file: String) { try? FileManager.default.removeItem(at: imageURL(id, file)) }
+    func removeImages(_ id: String) {
+        guard !Self.safe(id).isEmpty else { return }
+        try? FileManager.default.removeItem(at: imageFolder(id))
     }
 
     static var decoder: JSONDecoder {
@@ -142,6 +171,8 @@ public final class ChatEngine: @unchecked Sendable {
     }
 
     public func reset() {
+        if persist { store.removeImages(record.id) }
+        loadedImages = [:]
         record.messages.removeAll()
         record.summary = nil
         record.contextStart = 0
@@ -153,6 +184,27 @@ public final class ChatEngine: @unchecked Sendable {
         record.updated = Date()
         guard persist else { return }
         if wasSaved { store.update(record) } else { store.save(record); wasSaved = true }
+    }
+
+    /// Pictures already in memory, by file name.
+    private var loadedImages: [String: ImageInput] = [:]
+
+    private func image(_ ref: ChatImage) -> ImageInput? {
+        if let i = loadedImages[ref.file] { return i }
+        guard let data = try? Data(contentsOf: store.imageURL(record.id, ref.file)), let i = try? ImageInput(data: data, name: ref.name) else { return nil }
+        loadedImages[ref.file] = i
+        return i
+    }
+
+    /// Takes back the message just sent, along with its pictures.
+    private func takeBack(_ text: String) {
+        guard let last = record.messages.last, last.role == .user, last.text == text else { return }
+        record.messages.removeLast()
+        for i in last.images ?? [] {
+            loadedImages[i.file] = nil
+            if persist { store.removeImage(record.id, i.file) }
+        }
+        save()
     }
 
     var effectiveInstructions: String {
@@ -175,7 +227,12 @@ public final class ChatEngine: @unchecked Sendable {
         if pending, history.last?.role == .user { history.removeLast() }
         for m in history {
             switch m.role {
-            case .user: entries.append(.prompt(Transcript.Prompt(segments: [.text(.init(content: m.modelText))])))
+            case .user:
+                let refs = m.images ?? []
+                let found = refs.compactMap { ref in image(ref).map { (image: $0, text: ref.text) } }
+                // A picture whose file is gone is still named, with its text.
+                let body = found.count == refs.count ? m.modelText : m.plainText
+                entries.append(.prompt(Transcript.Prompt(segments: ImageInput.segments(found.count == refs.count ? found : [], prompt: body))))
             case .assistant: entries.append(.response(Transcript.Response(assetIDs: [], segments: [.text(.init(content: m.text))])))
             case .notice: continue
             }
@@ -196,8 +253,9 @@ public final class ChatEngine: @unchecked Sendable {
     public func contextUsage() async -> (used: Int, total: Int) {
         let total = SystemLanguageModel.default.contextSize
         guard let s = session, let m = model else {
-            let text = effectiveInstructions + record.messages.dropFirst(record.contextStart).map(\.modelText).joined(separator: "\n")
-            return (await AFM.tokenCount(text, config: record.config), total)
+            let text = effectiveInstructions + record.messages.dropFirst(record.contextStart).map(\.plainText).joined(separator: "\n")
+            let pictures = record.messages.dropFirst(record.contextStart).reduce(0) { $0 + ($1.images?.count ?? 0) }
+            return (await AFM.tokenCount(text, config: record.config) + pictures * 200, total)
         }
         let used = (try? await m.tokenCount(for: s.transcript)) ?? 0
         return (used, total)
@@ -206,35 +264,53 @@ public final class ChatEngine: @unchecked Sendable {
     private var tracker = ToolCallTracker()
 
     @discardableResult
-    public func send(_ text: String,
+    public func send(_ message: String,
+                     images: [ImageInput] = [],
                      onPartial: (@Sendable (String) -> Void)? = nil,
                      onTool: (@Sendable (String) -> Void)? = nil,
                      onNotice: (@Sendable (String) -> Void)? = nil,
                      onProgress: (@Sendable (LongReadProgress) -> Void)? = nil) async throws -> ChatMessage {
+        let text = message.isEmpty && !images.isEmpty ? ImageInput.defaultPrompt : message
+        var pictures: [(image: ImageInput, text: String)] = []
+        var pictureTokens = 0
+        if !images.isEmpty {
+            try ImageInput.checkCount(images.count)
+            let m = record.config.makeModel()
+            guard m.isAvailable else { throw AFMError.unavailable(.current()) }
+            try ImageInput.requireVision(m)
+            pictures = zip(images, await ImageInput.readText(images)).map { (image: $0.0, text: $0.1) }
+            pictureTokens = (try? await m.tokenCount(for: ImageInput.prompt(pictures, prompt: ""))) ?? 400 * images.count
+            try Task.checkCancellation()
+        }
         if record.messages.filter({ $0.role == .user }).isEmpty && (record.title == "New chat" || record.title == record.id) {
             record.title = String(text.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        record.messages.append(ChatMessage(role: .user, text: text))
+        let refs = pictures.map { ChatImage($0.image, text: $0.text) }
+        record.messages.append(ChatMessage(role: .user, text: text, images: refs.isEmpty ? nil : refs))
         save()
+        for (p, ref) in zip(pictures, refs) {
+            loadedImages[ref.file] = p.image
+            if persist { store.saveImage(p.image, as: ref, in: record.id) }
+        }
 
         // Proactive compaction when the conversation is close to the limit.
         let usage = await contextUsage()
         let promptTokens = await AFM.tokenCount(text, config: record.config)
-        if usage.used + promptTokens > Int(Double(usage.total) * 0.72), record.messages.count - record.contextStart > 2 {
+        if usage.used + promptTokens + pictureTokens > Int(Double(usage.total) * 0.72), record.messages.count - record.contextStart > 2 {
             try await compact(onNotice: onNotice)
         }
 
         // A message too long for the context is read in parts first, and the model answers from notes.
         var prompt = text
         var longRead: (parts: Int, started: Date)?
-        let room = await promptRoom()
+        let room = await promptRoom() - pictureTokens
         if promptTokens > room {
             do {
                 let r = try await condense(text, tokens: promptTokens, room: room, onNotice: onNotice, onProgress: onProgress)
                 prompt = r.prompt
                 longRead = (r.parts, r.started)
             } catch {
-                if let last = record.messages.last, last.role == .user, last.text == text { record.messages.removeLast(); save() }
+                takeBack(text)
                 throw error is CancellationError ? error : await AFMError.resolve(error)
             }
             record.messages[record.messages.count - 1].contextText = prompt
@@ -260,7 +336,7 @@ public final class ChatEngine: @unchecked Sendable {
                 let active = tracker
                 let s = session!
                 let callsBefore = active.calls.count
-                for try await snap in s.streamResponse(to: Prompt(prompt), options: turnOptions.generationOptions) {
+                for try await snap in s.streamResponse(to: ImageInput.prompt(pictures, prompt: prompt), options: turnOptions.generationOptions) {
                     out = snap.content
                     onPartial?(out)
                 }
@@ -274,7 +350,7 @@ public final class ChatEngine: @unchecked Sendable {
                     onNotice?(line)
                 }
                 save()
-                History.append(HistoryEntry(source: record.source, kind: "chat", title: record.title, input: text, output: out, seconds: secs, outputTokens: toks))
+                History.append(HistoryEntry(source: record.source, kind: "chat", title: record.title, input: ImageInput.historyText(text, images), output: out, seconds: secs, outputTokens: toks))
                 return msg
             } catch {
                 session = nil
@@ -291,10 +367,7 @@ public final class ChatEngine: @unchecked Sendable {
                     try await compact(onNotice: onNotice)
                     continue
                 }
-                if let last = record.messages.last, last.role == .user, last.text == text {
-                    record.messages.removeLast()
-                    save()
-                }
+                takeBack(text)
                 throw await AFMError.resolve(error)
             }
         }
@@ -386,7 +459,7 @@ public final class ChatEngine: @unchecked Sendable {
         let live = Array(record.messages.dropFirst(record.contextStart))
         guard live.count > 1 else { return }
         let older = live.dropLast()
-        var convo = older.filter { $0.role != .notice }.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.modelText }.joined(separator: "\n")
+        var convo = older.filter { $0.role != .notice }.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.plainText }.joined(separator: "\n")
         if let s = record.summary { convo = "Earlier summary: \(s)\n" + convo }
         if convo.count > 9000 { convo = String(convo.suffix(9000)) }
         var cfg = record.config
@@ -417,7 +490,7 @@ public final class ChatEngine: @unchecked Sendable {
         var out = "# \(record.title)\n\n"
         for m in record.messages {
             switch m.role {
-            case .user: out += "**You:** \(m.text)\n\n"
+            case .user: out += "**You:** " + (m.images ?? []).map { "_[Image: \($0.name)]_ " }.joined() + "\(m.text)\n\n"
             case .assistant: out += "**AFM:** \(m.text)\n\n"
             case .notice: out += "_\(m.text)_\n\n"
             }

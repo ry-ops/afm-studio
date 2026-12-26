@@ -22,6 +22,8 @@ public enum AFMPaths {
     }
 
     public static var sessions: URL { dir("sessions") }
+    /// Pictures in saved chats, one folder per chat.
+    public static var images: URL { dir("images") }
     public static var recipes: URL { dir("recipes") }
     public static var feedback: URL { dir("feedback") }
     public static var history: URL { root.appendingPathComponent("history.jsonl") }

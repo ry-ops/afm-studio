@@ -263,6 +263,24 @@ public final class OpenAIServer: @unchecked Sendable {
         return ""
     }
 
+    /// The pictures in a message, in OpenAI's `image_url` form. Audio and file parts are an error, because
+    /// dropping them would have the model answer as if it had seen them.
+    public static func images(_ content: Any?) throws -> [ImageInput] {
+        guard let parts = content as? [[String: Any]] else { return [] }
+        var out: [ImageInput] = []
+        for p in parts {
+            switch p["type"] as? String {
+            case "image_url":
+                let url = (p["image_url"] as? [String: Any])?["url"] as? String ?? p["image_url"] as? String ?? ""
+                out.append(try ImageInput(dataURL: url, name: "image-\(out.count + 1)"))
+            case "input_audio", "file":
+                throw AFMError(code: "unsupported_content", message: "Only text and image content is supported.")
+            default: break
+            }
+        }
+        return out
+    }
+
     private func chatCompletions(_ b: [String: Any], _ c: NWConnection) async {
         let messages = (b["messages"] as? [[String: Any]]) ?? []
         let modelName = b.str("model") ?? OpenAIServer.models[0]
@@ -299,20 +317,33 @@ public final class OpenAIServer: @unchecked Sendable {
         let stream = b.bool("stream") == true
         let id = "chatcmpl-" + String(UUID().uuidString.prefix(12)).lowercased()
         let created = Int(Date().timeIntervalSince1970)
-        let prompt = Self.text(convo[lastUser]["content"])
+        var prompt = Self.text(convo[lastUser]["content"])
+        var pictures: [[ImageInput]] = []
+        do {
+            pictures = try convo[...lastUser].map { $0["role"] as? String == "user" ? try Self.images($0["content"]) : [] }
+            try ImageInput.checkCount(pictures.reduce(0) { $0 + $1.count })
+        } catch {
+            let e = AFMError.from(error)
+            return self.error(c, 400, e.fullDescription, code: e.code)
+        }
+        let promptImages = pictures[lastUser]
+        if prompt.isEmpty, !promptImages.isEmpty { prompt = ImageInput.defaultPrompt }
 
         do {
             let model = config.makeModel()
             guard model.isAvailable else { return error(c, 503, ModelStatus.current().guidance ?? "Model unavailable", code: "unavailable") }
+            if pictures.contains(where: { !$0.isEmpty }) { try ImageInput.requireVision(model) }
             var entries: [Transcript.Entry] = []
             if !system.isEmpty { entries.append(.instructions(Transcript.Instructions(segments: [.text(.init(content: system))], toolDefinitions: []))) }
-            for m in convo[..<lastUser] {
+            for (i, m) in convo[..<lastUser].enumerated() {
                 let t = Self.text(m["content"])
-                if m["role"] as? String == "user" { entries.append(.prompt(Transcript.Prompt(segments: [.text(.init(content: t))]))) }
+                if m["role"] as? String == "user" { entries.append(await ImageInput.makeEntry(pictures[i], prompt: t)) }
                 else { entries.append(.response(Transcript.Response(assetIDs: [], segments: [.text(.init(content: t))]))) }
             }
             let session = LanguageModelSession(model: model, tools: [], transcript: Transcript(entries: entries))
             let start = Date()
+            let ask = await ImageInput.makePrompt(promptImages, prompt: prompt)
+            let logged = ImageInput.historyText(prompt, promptImages)
 
             try await gate.serial {
                 if stream {
@@ -326,16 +357,16 @@ public final class OpenAIServer: @unchecked Sendable {
                     chunk(["role": "assistant", "content": ""], finish: nil)
                     var full = ""
                     if let schema {
-                        let r = try await session.respond(to: Prompt(prompt), schema: schema, options: opts.generationOptions)
+                        let r = try await session.respond(to: ask, schema: schema, options: opts.generationOptions)
                         full = JSONRender.pretty(SchemaOrder(schema)?.apply(r.content) ?? r.content)
                         chunk(["content": full], finish: nil)
                     } else if jsonObject {
                         // Buffered, so a Markdown fence around the JSON can be removed before anything is sent.
-                        full = JSONRender.unfenced(try await session.respond(to: Prompt(prompt), options: opts.generationOptions).content)
+                        full = JSONRender.unfenced(try await session.respond(to: ask, options: opts.generationOptions).content)
                         chunk(["content": full], finish: nil)
                     } else {
                         var sent = ""
-                        for try await snap in session.streamResponse(to: Prompt(prompt), options: opts.generationOptions) {
+                        for try await snap in session.streamResponse(to: ask, options: opts.generationOptions) {
                             let cur = snap.content
                             if cur.hasPrefix(sent) {
                                 let delta = String(cur.dropFirst(sent.count))
@@ -348,14 +379,14 @@ public final class OpenAIServer: @unchecked Sendable {
                     let ct = opts.maxTokens == nil || schema != nil ? 0 : (try? await model.tokenCount(for: Prompt(full))) ?? 0
                     chunk([:], finish: Self.finishReason(tokens: ct, limit: opts.maxTokens))
                     raw(c, Data("data: [DONE]\n\n".utf8), close: true)
-                    History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: prompt, output: full, seconds: Date().timeIntervalSince(start)))
+                    History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: logged, output: full, seconds: Date().timeIntervalSince(start)))
                 } else {
                     let text: String
                     if let schema {
-                        let c = try await session.respond(to: Prompt(prompt), schema: schema, options: opts.generationOptions).content
+                        let c = try await session.respond(to: ask, schema: schema, options: opts.generationOptions).content
                         text = JSONRender.pretty(SchemaOrder(schema)?.apply(c) ?? c)
                     } else {
-                        let raw = try await session.respond(to: Prompt(prompt), options: opts.generationOptions).content
+                        let raw = try await session.respond(to: ask, options: opts.generationOptions).content
                         text = jsonObject ? JSONRender.unfenced(raw) : raw
                     }
                     let pt = (try? await model.tokenCount(for: session.transcript)) ?? 0
@@ -365,7 +396,7 @@ public final class OpenAIServer: @unchecked Sendable {
                         "choices": [["index": 0, "message": ["role": "assistant", "content": text], "finish_reason": Self.finishReason(tokens: schema == nil ? ct : 0, limit: opts.maxTokens)]],
                         "usage": ["prompt_tokens": max(0, pt - ct), "completion_tokens": ct, "total_tokens": pt],
                     ])
-                    History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: prompt, output: text, seconds: Date().timeIntervalSince(start), outputTokens: ct))
+                    History.append(HistoryEntry(source: "api", kind: "chat.completions", title: modelName, input: logged, output: text, seconds: Date().timeIntervalSince(start), outputTokens: ct))
                 }
             }
         } catch {

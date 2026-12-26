@@ -13,6 +13,18 @@ enum MCPTools {
         "path": ["type": "string", "description": "Path to a text file in the user's home folder (e.g. ~/notes/meeting.txt). It is read locally, so the content never enters your context. Key, credential and .env files are refused."],
     ]
 
+    static let imageProps: [String: Any] = [
+        "image_paths": ["type": "array", "items": ["type": "string"], "maxItems": ImageInput.maxCount,
+                        "description": "Paths to image files in the user's home folder (PNG, JPEG, HEIC, ...). They are read locally, so the pictures never enter your context. Text in them is read with Apple's Vision framework. Check numbers and small details."],
+    ]
+
+    static func images(_ a: [String: Any]) throws -> [ImageInput] {
+        guard let raw = a["image_paths"] else { return [] }
+        // Ignoring a malformed value would have the model answer without the picture.
+        guard let paths = raw as? [String] else { throw AFMError(code: "bad_arguments", message: "`image_paths` must be a list of file paths.") }
+        return try ImageInput.load(paths: paths)
+    }
+
     static func def(_ name: String, _ title: String, _ desc: String, _ props: [String: Any] = [:], required: [String] = [],
                     withText: Bool = false, openWorld: Bool = false, readOnly: Bool = true) -> [String: Any] {
         var p = props
@@ -35,19 +47,19 @@ enum MCPTools {
         func with(_ p: [String: Any]) -> [String: Any] { p.merging(common) { a, _ in a } }
         return [
             def("afm_status", "Model status", "Check whether Apple's on-device model is available, and get its context size and supported languages."),
-            def("afm_generate", "Generate text", "Send a prompt to Apple's on-device model and get a text reply. Good for quick drafts, rewording and simple questions. Not reliable for facts or math.",
+            def("afm_generate", "Generate text", "Send a prompt to Apple's on-device model, optionally with images, and get a text reply. Good for quick drafts, rewording and simple questions. Not reliable for facts or math.",
                 with([
                     "prompt": ["type": "string", "description": "The prompt."],
                     "instructions": ["type": "string", "description": "Optional system instructions that set the model's role and rules."],
                     "tools": ["type": "array", "items": ["type": "string", "enum": ["datetime", "calculator", "system_info"]], "description": "Built-in tools the model may call."],
-                ]), required: ["prompt"]),
-            def("afm_structured", "Structured output", "Generate JSON that is guaranteed to match a JSON Schema (constrained decoding on device). Pass `schema` (JSON Schema object) or `fields` shorthand like \"name:string, age:int, tags:[string], mood:enum(happy|sad), note:string?\".",
+                ]).merging(imageProps) { a, _ in a }, required: ["prompt"]),
+            def("afm_structured", "Structured output", "Generate JSON that is guaranteed to match a JSON Schema (constrained decoding on device). Pass `schema` (JSON Schema object) or `fields` shorthand like \"name:string, age:int, tags:[string], mood:enum(happy|sad), note:string?\". Give `image_paths` to extract from pictures such as receipts.",
                 with([
                     "prompt": ["type": "string", "description": "What to generate or extract."],
                     "schema": ["type": "object", "description": "A JSON Schema object (object, array, string enum/pattern, integer/number ranges, boolean, anyOf, $defs/$ref)."],
                     "fields": ["type": "string", "description": "Shorthand field list instead of `schema`."],
                     "instructions": ["type": "string"],
-                ]).merging(textProps) { a, _ in a }, required: ["prompt"]),
+                ]).merging(textProps) { a, _ in a }.merging(imageProps) { a, _ in a }, required: ["prompt"]),
             def("afm_summarize", "Summarize", "Summarize text or a local file on device. Handles documents far larger than the 4K context by chunking.",
                 ["style": ["type": "string", "enum": ["bullet points", "a paragraph", "an executive summary", "a one-line TL;DR"]],
                  "length": ["type": "string", "enum": ["short", "medium", "detailed"]]], withText: true),
@@ -71,7 +83,7 @@ enum MCPTools {
                     "session_id": ["type": "string", "description": "Conversation id. Omit to start a new one; the id is returned."],
                     "instructions": ["type": "string", "description": "System instructions (applied when the session is created or reset)."],
                     "reset": ["type": "boolean", "description": "Clear the conversation first."],
-                ]), required: ["message"]),
+                ]).merging(imageProps) { a, _ in a }, required: ["message"]),
             def("afm_recipes", "List recipes", "List every recipe (built-in and user-made) with its parameters. Run one with afm_run_recipe."),
             def("afm_run_recipe", "Run recipe", "Run a named recipe (e.g. action-items, meeting-notes, sentiment, entities, quiz, commit-message, explain-code, explain-error, draft, key-points) on text or a local file. `redact` with `path` returns the file with names, addresses, emails, phone numbers and ID numbers replaced by placeholders, so you can read it without seeing them.",
                 ["recipe": ["type": "string"], "params": ["type": "object", "description": "Recipe parameters as string values, e.g. {\"tone\": \"friendly\"}.", "additionalProperties": ["type": "string"]]],
@@ -143,9 +155,10 @@ enum MCPTools {
             return ToolOutput(text: statusJSON(), structured: JSONValue.parse(statusJSON()) as? [String: Any])
 
         case "afm_generate":
+            let pictures = try images(a)
             let tools = ((a["tools"] as? [String]) ?? []).compactMap(ToolKind.init(rawValue:)).filter { !$0.isSensitive }
             let r = try await AFM.run(GenerationRequest(prompt: a.str("prompt") ?? "", instructions: a.str("instructions"),
-                                                        options: options(a), config: config(a), tools: tools))
+                                                        options: options(a), config: config(a), tools: tools, images: pictures))
             return output(r)
 
         case "afm_structured":
@@ -153,7 +166,7 @@ enum MCPTools {
             var prompt = a.str("prompt") ?? ""
             if let t = try optionalInput(a) { prompt += "\n\nText:\n\"\"\"\n\(t)\n\"\"\"" }
             let schema = try JSONSchemaConverter.schema(fromJSON: st)
-            let r = try await AFM.run(GenerationRequest(prompt: prompt, instructions: a.str("instructions"), options: options(a), config: config(a), schema: schema))
+            let r = try await AFM.run(GenerationRequest(prompt: prompt, instructions: a.str("instructions"), options: options(a), config: config(a), schema: schema, images: try images(a)))
             return output(r)
 
         case "afm_summarize":
@@ -200,6 +213,7 @@ enum MCPTools {
 
         case "afm_chat":
             let sid = a.str("session_id").flatMap { $0.isEmpty ? nil : $0 } ?? "mcp-" + String(UUID().uuidString.prefix(8)).lowercased()
+            let pictures = try images(a)
             let engine = try server.chat(sid)
             if a.bool("reset") == true { engine.reset() }
             let instr = a.str("instructions")
@@ -211,7 +225,7 @@ enum MCPTools {
                 r.config.guardrails = cfg.guardrails
                 if r.source.isEmpty { r.source = "mcp" }
             }
-            let msg = try await engine.send(a.str("message") ?? "")
+            let msg = try await engine.send(a.str("message") ?? "", images: pictures)
             return ToolOutput(text: msg.text, structured: ["session_id": sid, "reply": msg.text],
                               meta: ["session_id": sid, "seconds": ((msg.seconds ?? 0) * 100).rounded() / 100, "tool_calls": msg.tools])
 

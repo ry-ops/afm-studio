@@ -104,13 +104,14 @@ In 2026 Apple announced its third generation of foundation models, AFM 3, alongs
 - **Apple ships its own `fm` command.** macOS 27 adds a command-line tool named `fm`. AFM Studio's command stays `afm`, so the two don't collide.
 - **Views use `@ViewState`, not `@State`.** The macOS 27 SDK turns `@State` into a macro whose plugin ships with Xcode but not with the Command Line Tools. `@ViewState` is an alias for the same property wrapper, so the app builds with either toolchain. Use it in new views.
 - **Errors use the new framework types.** macOS 27 reports model failures as `LanguageModelError` instead of `GenerationError`. AFM Studio maps the new types, so its messages and fix hints are back, and chats again summarize older turns when the context fills up.
-- **Not yet supported.** The macOS 27 framework adds image input, the Private Cloud Compute model, Dynamic Profiles and an Evaluations framework. They aren't in AFM Studio yet. The [roadmap](ROADMAP.md) covers them.
+- **Not yet supported.** The macOS 27 framework also adds the Private Cloud Compute model, Dynamic Profiles and an Evaluations framework. They aren't in AFM Studio yet. The [roadmap](ROADMAP.md) covers them.
 
 ## The app
 
 ![Structured output](docs/images/structured.png)
 
 - **Chat:** streaming replies with tool calls shown inline. The model warms up as soon as you start typing, so the first token arrives sooner. Date and time and an exact calculator are on by default. System info, reading files in your home folder, listing folders and fetching a web page are opt-in. Chats are saved, and they appear in the sidebar whether you started them in the app, in Terminal or over MCP. When the 4,096-token context fills up, older turns are summarized automatically. A message too long for the context, such as a pasted transcript, is read in parts: the model works out what you're asking, takes notes on each part, and answers from the notes. While it reads, a card in the conversation shows the message's size, how many parts, a progress bar, the time so far and an estimate of the time left, with a Stop button that puts your message back in the box. The estimate starts from typical speeds and adjusts as parts finish. A line after the answer says how many parts were read and how long it took. Follow-up questions work from the same notes. Expect about a minute and a half for 10,000 tokens. `afm chat` prints the same steps as text.
+- **Images in chat:** add up to four pictures to a message with the photo button, by dropping them on the chat, or with **Paste Image**. Ask what's in a photo, or get the total from a receipt. See [Images](#images).
 - **Recipes:** summarize, key points, ask-the-document, rewrite, proofread, translate, draft from notes, redact, sentiment, classify, entities, action items, meeting notes, tags, quiz, explain an error, commit messages and more. Redact hides names, addresses, emails, phone numbers and ID numbers behind placeholders such as `[Person 1]`. The model only finds them, and AFM Studio makes the replacements, so nothing else in the text changes. Explain an error reads a log from the end, where the error usually is, and suggests only checks that change nothing. Summary lengths are kept: a short summary has at most 5 bullets or 3 sentences, and a medium one at most 10 or 6, even for long documents. Inputs longer than the context are split on paragraph and sentence boundaries, run piece by piece, and combined. You can write your own recipes in the app or as JSON files.
 - **Structured output:** build a schema with fields or paste JSON Schema, then watch valid JSON stream in. Apple's constrained decoding guarantees the result matches the schema. One click exports the schema as Swift `@Generable` code.
 - **Batch:** drop files or folders, pick a recipe, then export the results as JSON Lines, CSV or Markdown.
@@ -132,6 +133,8 @@ afm run summarize -f report.md -p style="an executive summary"
 pbpaste | afm run translate -p language=Japanese
 afm extract --fields "vendor:string, total:number, items:[string]" < receipt.txt
 afm --tool safe "What's 17.5% of 2,340, and what day is it?"
+afm -i receipt.jpg "What did I spend the most on?"
+afm extract -i receipt.jpg --fields "shop:string, total:number"
 afm chat --session ideas          # resumable; /help inside for commands
 afm tokens -f big-file.txt
 afm bench
@@ -139,6 +142,23 @@ afm recipes                       # lists recipes and their -p parameters
 ```
 
 Streaming is on by default in a terminal. Add `--json` for machine-readable output and `--stats` for timing and token counts. `afm --help` lists everything.
+
+## Images
+
+The on-device model can look at pictures. PNG, JPEG, HEIC, GIF, TIFF and WebP files work, up to four per message.
+
+| Where | How |
+| --- | --- |
+| App | The photo button in a chat, drag and drop, or **Paste Image** |
+| CLI | `--image PATH` (or `-i`) with `afm`, `afm extract` and `afm chat`, or `/image PATH` inside a chat |
+| MCP | `image_paths` on `afm_generate`, `afm_structured` and `afm_chat` |
+| API | `image_url` content with a base64 `data:` URL. Web addresses are refused, because the server never downloads anything. |
+
+On its own, the model makes up small text in a picture. So AFM Studio first reads the text with Apple's Vision framework, also on this Mac, and gives the model both. Still check numbers and small details. The text reader knows only Latin letters. For other scripts the model relies on the picture alone, and quotes them less exactly.
+
+A picture uses roughly 150 to 200 tokens of the context, plus the text found in it. Pictures are redrawn before use, at most 2,048 pixels on the longer side, which drops metadata such as where a photo was taken. A chat keeps its pictures in AFM Studio's data folder so you can come back to it. Deleting or clearing the chat deletes them. The run history stores only their names.
+
+Recipes and batch runs don't take images yet.
 
 ## MCP server
 
@@ -159,6 +179,8 @@ afm mcp config                                            # the same, plus the J
 | `afm_recipes`, `afm_run_recipe` | Run any recipe, including your own. |
 | `afm_count_tokens`, `afm_status` | Tokenizer and model status. The status names the build the server is running, which can lag the installed app until the client reconnects. |
 
+`afm_generate`, `afm_structured` and `afm_chat` also take `image_paths`, with the same folder limits as `path`.
+
 Most tools accept `path` instead of `text`. With `path`, Claude can have a 50-page file summarized without reading it into its own context. File access is limited to your home folder. Set `AFM_ALLOWED_PATHS` (colon-separated) to allow other folders. Known key and credential files are refused, wherever they are. [Security and privacy](#security-and-privacy) lists them.
 
 `afm_chat` keeps its own conversations. Claude can continue only chats it started, never ones from the app or Terminal. Its chats never get the file or web tools.
@@ -178,7 +200,7 @@ r = client.chat.completions.create(model="apple-foundation-model",
 
 The server offers three models. `apple-foundation-model` uses the default guardrails. `apple-foundation-model-permissive` uses looser guardrails for transforming your own text. `apple-foundation-model-tagging` uses Apple's content-tagging model.
 
-It supports `stream`, `temperature`, `top_p`, `seed`, `max_tokens`, and `response_format` with `json_schema` or `json_object`. With `json_object`, any Markdown code fence the model puts around the JSON is removed, so the reply parses as is. It also serves `GET /afm/recipes` and `POST /afm/recipes/{id}`.
+It supports `stream`, `temperature`, `top_p`, `seed`, `max_tokens`, and `response_format` with `json_schema` or `json_object`. With `json_object`, any Markdown code fence the model puts around the JSON is removed, so the reply parses as is. Messages can include [images](#images). It also serves `GET /afm/recipes` and `POST /afm/recipes/{id}`.
 
 The server listens only on `127.0.0.1`. Web pages from other sites can't use it:
 

@@ -249,6 +249,13 @@ enum FileLoader {
         return text(at: u)
     }
 
+    @MainActor static func pickImages() -> [URL] {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.image]
+        p.allowsMultipleSelection = true
+        return p.runModal() == .OK ? p.urls : []
+    }
+
     @MainActor static func pickMany() -> [URL] {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.text, .plainText, .sourceCode, .json, .xml, .html, .commaSeparatedText, .log, .folder]

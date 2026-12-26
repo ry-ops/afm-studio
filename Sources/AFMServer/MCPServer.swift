@@ -196,6 +196,7 @@ public final class MCPServer: @unchecked Sendable {
     AFM Studio gives you Apple's on-device foundation model (about 3B parameters, 4,096-token context) running privately on this Mac. It is free, offline and fast.
     Use it to offload text work: summarizing, extracting fields into JSON, classifying, tagging, rewriting, proofreading and translating.
     Most tools accept `path` instead of `text`. With `path`, a file in the user's home folder is processed locally and never enters your context, which saves your tokens on large files. Long inputs are split into chunks and combined automatically.
+    afm_generate, afm_structured and afm_chat take `image_paths`, for questions about pictures or fields from a receipt. Check numbers it reads from an image.
     It is weak at world knowledge, math and writing code. Treat its output as a draft and verify facts.
     """
 }
