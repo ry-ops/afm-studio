@@ -51,7 +51,7 @@ final class ChatViewModel {
     }
 
     func applySettings() {
-        let i = instructions, o = options, c = config, t = ToolKind.allCases.filter { tools.contains($0) }
+        let i = instructions, o = options, c = config, t = ToolKind.offered.filter { tools.contains($0) }
         engine.update { r in r.instructions = i; r.options = o; r.config = c; r.tools = t }
         Task { await refreshUsage() }
     }
@@ -438,7 +438,7 @@ struct ChatInspector: View {
             .onChange(of: vm.options) { vm.applySettings() }
             .onChange(of: vm.config) { vm.applySettings() }
             Section("Tools the model can call") {
-                ForEach(ToolKind.allCases) { t in
+                ForEach(ToolKind.offered) { t in
                     Toggle(isOn: Binding(get: { vm.tools.contains(t) }, set: { on in
                         if on { vm.tools.insert(t) } else { vm.tools.remove(t) }
                         vm.applySettings()

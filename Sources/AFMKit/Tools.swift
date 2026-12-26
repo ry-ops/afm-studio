@@ -43,6 +43,8 @@ public enum ToolKind: String, Codable, CaseIterable, Sendable, Identifiable, Has
     }
     /// Tools that touch files or the network are off unless asked for.
     public var isSensitive: Bool { self == .readFile || self == .listDirectory || self == .fetchURL }
+    /// The tools this edition has. The sandboxed App Store edition can't read files the person didn't pick.
+    public static var offered: [ToolKind] { Edition.isAppStore ? allCases.filter { $0 != .readFile && $0 != .listDirectory } : allCases }
     public static var safeDefaults: [ToolKind] { [.datetime, .calculator] }
     public static var safe: [ToolKind] { [.datetime, .calculator, .systemInfo] }
 

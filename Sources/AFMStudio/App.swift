@@ -27,9 +27,11 @@ struct AFMStudioApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            #if !APP_STORE
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { app.updates.checkNow() }.disabled(app.updates.checking)
             }
+            #endif
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { app.newChat() }.keyboardShortcut("n")
             }
@@ -42,7 +44,7 @@ struct AFMStudioApp: App {
                 Button("Benchmark") { app.pane = .bench }.keyboardShortcut("6")
                 Button("History") { app.pane = .history }.keyboardShortcut("7")
                 Button("Model") { app.pane = .model }.keyboardShortcut("8")
-                Button("CLI & API") { app.pane = .cliAPI }.keyboardShortcut("9")
+                Button(CLIAPIView.title) { app.pane = .cliAPI }.keyboardShortcut("9")
             }
         }
 

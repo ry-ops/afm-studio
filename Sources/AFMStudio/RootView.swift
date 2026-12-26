@@ -12,7 +12,9 @@ struct RootView: View {
         } detail: {
             // Panes are designed to fit 520 × 400 points. Below that they scroll rather than overlap.
             paneContent.scrollsWhenSmallerThan(width: 520, height: 400)
+            #if !APP_STORE
             .sheet(isPresented: Bindable(app.updates).showSheet) { UpdateSheet().environment(app) }
+            #endif
         }
     }
 
@@ -80,7 +82,7 @@ struct Sidebar: View {
             }
             Section("System") {
                 Label("Model", systemImage: "cpu").tag(Pane.model)
-                Label("CLI & API", systemImage: "terminal").tag(Pane.cliAPI)
+                Label(CLIAPIView.title, systemImage: Edition.isAppStore ? "antenna.radiowaves.left.and.right" : "terminal").tag(Pane.cliAPI)
             }
         }
         .listStyle(.sidebar)
@@ -89,7 +91,9 @@ struct Sidebar: View {
         } message: { _ in Text("You can't undo this.") }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
+                #if !APP_STORE
                 UpdateBadge()
+                #endif
                 HStack(spacing: 8) {
                     Circle().fill(app.status.available ? Color.green : Color.orange).frame(width: 8, height: 8)
                     Text(app.status.available ? "On-device model ready" : "Model unavailable").font(.caption)

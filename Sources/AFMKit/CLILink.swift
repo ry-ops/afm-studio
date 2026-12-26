@@ -1,3 +1,4 @@
+#if !APP_STORE   // the App Store edition has no afm command
 import Foundation
 
 /// The stable `~/.local/bin/afm` link to the CLI inside the app bundle.
@@ -35,3 +36,4 @@ public enum MCPSetup {
         JSONSchemaConverter.jsonText(["mcpServers": ["afm": ["command": cli, "args": ["mcp"]]]])
     }
 }
+#endif

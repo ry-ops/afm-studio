@@ -15,7 +15,7 @@ struct HistoryView: View {
     var body: some View {
         VSplitView {
             VStack(alignment: .leading, spacing: 12) {
-                PaneHeader(title: "History", subtitle: "Every run from the app, Terminal, MCP clients and the local API. Stored only on this Mac.", symbol: "clock.arrow.circlepath")
+                PaneHeader(title: "History", subtitle: Edition.isAppStore ? "Every run from the app and the local API. Stored only on this Mac." : "Every run from the app, Terminal, MCP clients and the local API. Stored only on this Mac.", symbol: "clock.arrow.circlepath")
                 // Segmented when the row has room, a pop-up menu when it doesn't.
                 ViewThatFits(in: .horizontal) {
                     filterRow { sourcePicker.pickerStyle(.segmented).frame(maxWidth: 460) }
@@ -54,7 +54,7 @@ struct HistoryView: View {
 
     var sourcePicker: some View {
         Picker("Source", selection: $source) {
-            Text("All").tag("all"); Text("Studio").tag("studio"); Text("Terminal").tag("cli"); Text("MCP").tag("mcp"); Text("API").tag("api")
+            Text("All").tag("all"); Text("Studio").tag("studio"); if !Edition.isAppStore { Text("Terminal").tag("cli"); Text("MCP").tag("mcp") }; Text("API").tag("api")
         }
     }
 

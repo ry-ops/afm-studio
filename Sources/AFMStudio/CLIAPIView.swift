@@ -2,6 +2,7 @@ import SwiftUI
 import AFMKit
 import AFMServer
 
+#if !APP_STORE
 enum CLILocator {
     /// The afm binary that ships with this build of the app.
     static var bundled: String? {
@@ -30,44 +31,27 @@ enum CLILocator {
         do { try install() } catch { NSLog("Couldn't link afm: %@", AFMError.from(error).message) }
     }
 }
+#endif
 
 struct CLIAPIView: View {
+    static let title = Edition.isAppStore ? "API" : "CLI & API"
+
     @Environment(AppState.self) private var app
+    #if !APP_STORE
     @ViewState private var cliMessage: String?
+    #endif
     @ViewState private var port = "11535"
     @ViewState private var token = ""
     @ViewState private var sample = 0
 
-    var cliPath: String { CLILocator.preferred ?? "/path/to/afm" }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                PaneHeader(title: "CLI & API", subtitle: "Use the on-device model from Terminal, MCP clients and any OpenAI-compatible tool.", symbol: "point.3.connected.trianglepath.dotted")
+                PaneHeader(title: Self.title, subtitle: Edition.isAppStore ? "Use the on-device model from any OpenAI-compatible tool on this Mac." : "Use the on-device model from Terminal, MCP clients and any OpenAI-compatible tool.", symbol: "point.3.connected.trianglepath.dotted")
 
-                Card(title: "Command line", symbol: "terminal") {
-                    HStack {
-                        Image(systemName: CLILocator.isInstalled ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(CLILocator.isInstalled ? .green : .secondary)
-                        Text(CLILocator.isInstalled ? "`afm` is installed at ~/.local/bin/afm" : "Install the `afm` command to use it in Terminal and with MCP clients.")
-                        Spacer()
-                        Button(CLILocator.isInstalled ? "Reinstall" : "Install afm") {
-                            do { try CLILocator.install(); cliMessage = "Installed. Make sure ~/.local/bin is on your PATH." }
-                            catch { cliMessage = AFMError.from(error).fullDescription }
-                        }
-                        .disabled(CLILocator.bundled == nil)
-                    }
-                    if let cliMessage { Text(cliMessage).font(.callout).foregroundStyle(.secondary) }
-                    code("afm \"Explain DNS like I'm new to networking\"\ngit diff | afm run commit-message\npbpaste | afm run summarize -p style=\"a one-line TL;DR\"\nafm chat --session ideas")
-                }
-
-                Card(title: "MCP server", symbol: "point.3.connected.trianglepath.dotted") {
-                    Text("Lets Claude Code, Claude Desktop and other MCP clients hand text work to the on-device model. Register it yourself with one of these; AFM Studio doesn't change other apps' settings.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Text("Claude Code").font(.callout.weight(.medium))
-                    code(MCPSetup.claudeCodeCommand(cli: cliPath))
-                    Text("Claude Desktop and other clients: add this to the client's MCP config").font(.callout.weight(.medium))
-                    code(MCPSetup.clientJSON(cli: cliPath))
-                }
+                #if !APP_STORE
+                commandLineCards
+                #endif
 
                 Card(title: "OpenAI-compatible API", symbol: "antenna.radiowaves.left.and.right") {
                     Text("A local server on 127.0.0.1 that speaks the OpenAI Chat Completions API, with streaming and JSON Schema output. Point editors, scripts and SDKs at it.")
@@ -101,6 +85,36 @@ struct CLIAPIView: View {
         }
         .onAppear { port = String(app.settings.serverPort) }
     }
+
+    #if !APP_STORE
+    var cliPath: String { CLILocator.preferred ?? "/path/to/afm" }
+
+    @ViewBuilder var commandLineCards: some View {
+        Card(title: "Command line", symbol: "terminal") {
+            HStack {
+                Image(systemName: CLILocator.isInstalled ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(CLILocator.isInstalled ? .green : .secondary)
+                Text(CLILocator.isInstalled ? "`afm` is installed at ~/.local/bin/afm" : "Install the `afm` command to use it in Terminal and with MCP clients.")
+                Spacer()
+                Button(CLILocator.isInstalled ? "Reinstall" : "Install afm") {
+                    do { try CLILocator.install(); cliMessage = "Installed. Make sure ~/.local/bin is on your PATH." }
+                    catch { cliMessage = AFMError.from(error).fullDescription }
+                }
+                .disabled(CLILocator.bundled == nil)
+            }
+            if let cliMessage { Text(cliMessage).font(.callout).foregroundStyle(.secondary) }
+            code("afm \"Explain DNS like I'm new to networking\"\ngit diff | afm run commit-message\npbpaste | afm run summarize -p style=\"a one-line TL;DR\"\nafm chat --session ideas")
+        }
+
+        Card(title: "MCP server", symbol: "point.3.connected.trianglepath.dotted") {
+            Text("Lets Claude Code, Claude Desktop and other MCP clients hand text work to the on-device model. Register it yourself with one of these; AFM Studio doesn't change other apps' settings.")
+                .font(.callout).foregroundStyle(.secondary)
+            Text("Claude Code").font(.callout.weight(.medium))
+            code(MCPSetup.claudeCodeCommand(cli: cliPath))
+            Text("Claude Desktop and other clients: add this to the client's MCP config").font(.callout.weight(.medium))
+            code(MCPSetup.clientJSON(cli: cliPath))
+        }
+    }
+    #endif
 
     var sampleCode: String {
         let base = "http://127.0.0.1:\(port)/v1"

@@ -24,7 +24,13 @@ struct SettingsView: View {
                         TextField("", value: $app.settings.serverPort, format: .number.grouping(.never)).frame(width: 90)
                     }
                 }
+                #if !APP_STORE
                 UpdateSettings()
+                #endif
+                Section("About") {
+                    LabeledContent("Version", value: AFMVersion.string)
+                    Link("Privacy Policy", destination: URL(string: "https://github.com/ry-ops/afm-studio/blob/main/PRIVACY.md")!)
+                }
             }
             .tabItem { Label("General", systemImage: "gearshape") }
 
@@ -34,7 +40,7 @@ struct SettingsView: View {
                     OptionsEditor(options: $app.settings.defaultOptions, config: $app.settings.defaultConfig)
                 }
                 Section("Tools enabled in new chats") {
-                    ForEach(ToolKind.allCases) { t in
+                    ForEach(ToolKind.offered) { t in
                         Toggle(t.title, isOn: Binding(get: { app.settings.defaultTools.contains(t) }, set: { on in
                             if on { app.settings.defaultTools.append(t) } else { app.settings.defaultTools.removeAll { $0 == t } }
                         }))

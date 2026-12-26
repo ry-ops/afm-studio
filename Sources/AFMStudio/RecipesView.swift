@@ -257,7 +257,7 @@ struct RecipeEditor: View {
         VStack(spacing: 0) {
             Form {
                 Section("Basics") {
-                    TextField("ID (used by `afm run`)", text: $recipe.id)
+                    TextField(Edition.isAppStore ? "ID (used by the API)" : "ID (used by `afm run`)", text: $recipe.id)
                     TextField("Title", text: $recipe.title)
                     TextField("Summary", text: $recipe.summary)
                     TextField("Category", text: $recipe.category)

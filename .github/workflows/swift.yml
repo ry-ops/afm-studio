@@ -40,3 +40,13 @@ jobs:
         run: |
           codesign --verify --deep --strict "build/AFM Studio.app"
           "build/AFM Studio.app/Contents/Helpers/afm" version
+      - name: Build the App Store edition
+        run: bash scripts/build-appstore.sh
+      - name: Check the App Store edition
+        run: |
+          APP="build/appstore/AFM Studio.app"
+          codesign -d --entitlements - --xml "$APP" 2>/dev/null | grep -q com.apple.security.app-sandbox
+          # The store forbids other update mechanisms, and the afm command can't work in the sandbox.
+          test ! -e "$APP/Contents/Helpers"
+          strings "$APP/Contents/MacOS/AFMStudio" > strings.txt
+          if grep -E 'api\.github\.com|\.local/bin|mcp add' strings.txt; then exit 1; fi

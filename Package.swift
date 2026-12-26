@@ -1,7 +1,8 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
+// scripts/build-appstore.sh sets AFM_APP_STORE to build the App Store edition. See Sources/AFMKit/Edition.swift.
+let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)] + (Context.environment["AFM_APP_STORE"] == "1" ? [.define("APP_STORE")] : [])
 
 let package = Package(
     name: "afm-studio",
