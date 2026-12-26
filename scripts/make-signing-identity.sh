@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Creates a local code-signing identity so macOS sees each rebuild of AFM Studio as the same app.
 #
-# Ad-hoc signatures change with every build, so the Keychain asks again for your Anthropic and
-# GitHub tokens after each rebuild. A build signed with this identity keeps one stable identity,
-# so "Always Allow" sticks. build-app.sh and install.sh use it automatically when it exists.
+# Ad-hoc signatures change with every build, so macOS can ask again for permissions you already gave,
+# such as access to a folder. A build signed with this identity keeps one stable identity, so they
+# stick. build-app.sh and install.sh use it automatically when it exists.
 #
 #   bash scripts/make-signing-identity.sh           create it (asks for your password once, to trust it)
 #   bash scripts/make-signing-identity.sh --remove  delete it
@@ -66,7 +66,7 @@ security add-trusted-cert -p codeSign -k "$KEYCHAIN" "$TMP/cert.pem"
 if security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "\"$NAME\""; then
   echo "✓ \"$NAME\" is ready."
   echo "  Rebuild with: bash scripts/build-app.sh --install"
-  echo "  The Keychain asks once more for each token. Choose Always Allow, and it won't ask again after updates."
+  echo "  macOS may ask for permissions once more. After that they survive updates."
 else
   echo "The certificate was created but isn't trusted yet. Run this script again to retry." >&2
   exit 1

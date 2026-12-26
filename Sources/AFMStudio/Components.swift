@@ -326,7 +326,7 @@ struct AdaptiveSplit<Leading: View, Trailing: View>: View {
 
 extension View {
     /// Fills the space it's given, but lays out at no less than the minimum size.
-    /// When the space is smaller, for example in a short window or with the terminal open,
+    /// When the space is smaller, for example in a short window,
     /// the view scrolls instead of being squeezed until its parts overlap.
     func scrollsWhenSmallerThan(width minWidth: CGFloat, height minHeight: CGFloat) -> some View {
         GeometryReader { geo in

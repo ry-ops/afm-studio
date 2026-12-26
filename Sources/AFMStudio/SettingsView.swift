@@ -39,7 +39,7 @@ struct SettingsView: View {
                             if on { app.settings.defaultTools.append(t) } else { app.settings.defaultTools.removeAll { $0 == t } }
                         }))
                     }
-                    if let w = ToolKind.riskWarning(app.settings.defaultTools, integrations: IntegrationRegistry.chatEnabled.map(\.id)) {
+                    if let w = ToolKind.riskWarning(app.settings.defaultTools) {
                         Label(w, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
                     }
                 }

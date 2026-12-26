@@ -23,40 +23,6 @@ Opening a link goes through the browser, so nothing leaves the Mac until the per
 
 **Done when.** No Help menu item shows the alert. Every item opens the right page. The links are tested in `afm-selftest`, since they're built from the version and the repo URL.
 
-### GitHub search fails with "Validation Failed" for questions about your orgs
-
-**Status.** Fixed in 0.2.3.
-
-**What was wrong.** Asking "what open PRs do I have across my repos and my orgs?" failed with "Tool github_search failed: GitHub: Validation Failed," or answered "none" from the wrong tool.
-
-**Why.** The on-device model wrote GitHub search syntax itself. GitHub has no qualifier for "all my orgs", and the model can't know the org names, so it guessed one, such as `repo:org/username`, and GitHub rejected the query. The error also dropped GitHub's explanation. And no chat tool covered PRs that other people or bots opened in your repos.
-
-**What changed.**
-
-- **A `github_open_prs` chat tool** takes a scope of `mine`, `orgs` or `all`. It looks up your orgs, builds the query and pages through the results itself. The model gets totals, a split between your repos and your orgs' repos, counts per owner and repo, and the latest few PRs.
-- **Free-form `github_search` left the on-device chat.** It stays a tool for Claude over MCP.
-- **Search errors keep GitHub's details**, such as which org couldn't be searched. Empty queries are refused, and `author:me` becomes `author:@me`.
-- **`github_read` reads at most two items per answer.** In testing, the model read seven PRs in a row and overflowed its 4K context.
-
-**Tested.** `afm-selftest` covers the query builder, scopes, the summary, the `me` rewrite, error parsing and the per-answer cap. Live runs on the on-device model against real GitHub data:
-
-| Question | 0.2.2 | Fixed |
-| --- | --- | --- |
-| Open PRs in my repos and my orgs | 1 of 3 answered, wrongly "none". 2 of 3 failed with "Validation Failed" | 7 of 7 picked the right tool and scope |
-| Open PRs in my repos | | 5 of 5 answered 49 |
-| Open PRs in my orgs' repos | | 5 of 5 answered 143 |
-| PRs I opened, reviews waiting on me | | Right tool every time. 1 run overflowed context before the cap, 1 later run read PRs it didn't need |
-
-**Known limits.** The model still slips sometimes. One run said 199 when the tool said 192. Another added up the org count wrongly, which is why the summary now gives the split ready-made. One listed Dependabot's PRs as yours after the tool said you had none. The numbers it's given are right, so the answers are worth checking against the tool call. Old answers also anchor it. In a chat that began before this fix, its earlier "no open PRs" answer stayed in the history, and the model repeated it in 3 of 3 replays even though the new tool returned 193. In fresh chats, with the same instructions and tools, it reported the right totals in 9 of 9. Start a new chat after a fix like this.
-
-### New chats don't get integration tools
-
-**Status.** Fixed in 0.2.3.
-
-**What was wrong.** With GitHub's **Tools in chat** switch on, a new chat still answered "I don't have access to your repositories." Its GitHub toggle in the side panel started off, so the model never got the GitHub tools.
-
-**Fix.** New chats, in the app and in `afm chat`, start with every integration whose chat tools are on. The per-chat toggle still turns one off.
-
 ### Long messages fail with "Provided 24,025 tokens, but the maximum allowed is 4,096"
 
 **Status.** Fixed in 0.2.3.
@@ -221,45 +187,25 @@ Next steps, run twice, named a roadmap item in every issue both times, and inclu
 
 **Still open.** Next steps sometimes drafts two issues about the same item, or a weak one such as a version check. Summaries of the roadmap still sometimes call planned work done.
 
-### GitHub recipes that fetch their own input
+## Direction: Apple's models only
 
-**Status.** Built on `feat/github-recipes` ([#12](https://github.com/ry-ops/afm-studio/pull/12)), not yet in a release. Installed and checked on this Mac.
+Version 0.3.0 removed everything that wasn't Apple's on-device model: the Claude client and API key, the GitHub and Jev integrations, the recipes that read GitHub, and the built-in terminal with SwiftTerm. Most of the GitHub work had gone into fitting other services' data into a 4K context, which larger models with `gh` already do better. The code is in git history up to 0.2.5. Some fixes above mention those features.
 
-**What was missing.** Recipes only turned text into text. Every GitHub feature was hard-coded Swift, so a new one, such as open PRs across your orgs or incident status, needed a code change. Agents working in a terminal had no way to ask for "my stale PRs" without writing GitHub queries themselves.
+What stays is what the model is good at, reachable from the app, the `afm` command, MCP and an OpenAI-compatible API. New work goes into Apple's own frameworks, starting with macOS 27 below.
 
-**What's new.**
+## 1. macOS 27 and AFM 3
 
-- A recipe can have a `source` (`RecipeSource`). With no input, the runner asks the integration named in `source.kind` to fetch, then runs the recipe on what came back. Integrations provide sources and their own recipes through two new `AFMIntegration` members that default to none.
-- GitHub provides `github.search`, `github.each`, `github.thread` and `github.runs`, and six recipes: open PRs, review queue, stale PRs, incident status, postmortem draft and CI failures. They're listed only while the integration is on.
-- `afm run RECIPE --fetch-only [--json]` and `fetch_only` on `afm_run_recipe` return the fetched material and item links without the model.
-- Job logs come from a signed storage URL that GitHub redirects to. The redirect isn't followed automatically, so the token only ever goes to `api.github.com`.
+AFM Studio now requires macOS 27, so these can use the macOS 27 SDK directly.
 
-**What testing changed.** First live runs on real repos showed the limits of a 4K context:
+- **Image input.** Attach images in chat, recipes and batch runs, and accept image content in the OpenAI-compatible API and MCP tools.
+- **Private Cloud Compute model.** Offer Apple's server model alongside the on-device one. It starts off, like every feature that uses the network, with a clear label wherever a request leaves the Mac.
+- **Dynamic Profiles.** Switch model, tools and instructions within one chat, for example handing a hard step to the server model.
+- **Evaluations.** Run a recipe against saved test cases and report regressions, and add an `afm eval` command.
+- **Adapters for AFM 3.** The macOS 27 SDK removed the adapter API, so AFM Studio removed adapter support. Bring it back if Apple ships a replacement.
 
-- Forty items overflowed one pass. Merging the chunks repeated items and made up refs such as "repo#183", and it took 88 seconds. Now up to 100 items are counted in code, and 15 are listed, people's before bots'. Open PRs takes 8 seconds.
-- Asked to copy the counts, the model garbled them. Code now writes an exact headline above the answer.
-- Given an example line, the model copied it for every PR. The prompt now gives a placeholder pattern.
-- CI logs were mostly table borders, runner group markers and color codes, and a nightly scan failing ten times on one commit read as ten failures. Logs are squeezed, repeat failures are grouped, and the material says how many distinct failures there are. Without that count the model invented run numbers and looped.
+## 2. Self-update from GitHub
 
-**Second pass.** CI failures was still slow and repeated itself on repos where one scan fails on every push, and incident status didn't know the labels these repos use:
-
-- Runs that fail the same way (same workflow, same failing jobs and steps) are one failure however many commits they span, and Dependabot's per-run names are trimmed so its runs group too. Job lists are fetched in parallel, and each log excerpt is the failing step's own output: the step's echoed script, routine INFO and WARN lines and empty settings are dropped, because the model blamed whatever sat near the error. On DriveIQ, 15 failed runs became 2 failures and the recipe takes about 10 seconds.
-- Incident labels are quoted, so labels with colons or spaces work, and the defaults add the severity labels these repos use (`severity:critical`, `severity:high`, `escalation:hard-stop`). When nothing matches, the message names the labels it checked. Each thread read in full is cut to its start and its latest end, so three threads fit one pass: about 11 seconds instead of a minute.
-
-**Tested.** `afm-selftest` passes 319 checks offline. They cover date and owner filling, item lines, the headline, log excerpts and the failing-step window, failure grouping, label quoting, thread cutting, recipe JSON with a source, and the recipes appearing only while GitHub is on. Live runs covered all six recipes on the CLI, a user recipe JSON with `github.each`, three recipes over MCP, and open PRs from its card in Workbench › Recipes (227 PRs in about 9 seconds).
-
-**Still to do.**
-
-- **Incident status on real incidents.** None of the 111 repos has an open issue with an incident or severity label, so it was only checked with other labels (`enhancement`, `approved`). Its layout on those was odd: a stray "repo#1" before each ref and a made-up heading.
-- **Postmortem draft on a real incident thread.** It has only run on ordinary issues.
-- **CI causes are still a guess.** The excerpts are right, but the model's "likely cause" and "what to try" are weak. For the Dependabot failure it suggested updating minimatch, which Dependabot had just said it can't do. Quote the error line and stop, or ask Jev whether the suggestion follows from the log.
-- **One log per failure.** A failure with three failing jobs reads only the first job's log, so the NPM audit and SBOM jobs in Security Scan are named but not explained.
-- **Driving recipes from the console.** The point of fetch-only and the item links is for Claude, herdr and openrig to run these from Terminal and act on the result. Try that once herdr and openrig are installed, and write down the commands that work.
-- **Release.** Merge #12 and ship it as 0.2.6, with this section moved to the release notes.
-
-## 1. Self-update from GitHub
-
-**Status.** The first part shipped after 0.1.0. AFM Studio checks GitHub's latest release, when you turn that on or ask, and shows an **Update available** button with the release notes and the steps to update. `afm update check` does the same from Terminal. The build records `AFMSourcePath`, `AFMSourceBranch` and `AFMCommit` in `Info.plist`. `scripts/make-signing-identity.sh` gives builds a stable signature, which settles the Keychain question below. Still to do: one-click **Update and Restart**, `afm update` installing by itself, and `afm update rollback`.
+**Status.** The first part shipped after 0.1.0. AFM Studio checks GitHub's latest release, when you turn that on or ask, and shows an **Update available** button with the release notes and the steps to update. `afm update check` does the same from Terminal. The build records `AFMSourcePath`, `AFMSourceBranch` and `AFMCommit` in `Info.plist`. `scripts/make-signing-identity.sh` gives builds a stable signature. Still to do: one-click **Update and Restart**, `afm update` installing by itself, and `afm update rollback`.
 
 AFM Studio is built from source, so updating it now means pulling the repo and running `scripts/build-app.sh --install` by hand. The update tool does that for you. It checks GitHub for new commits, pulls them, rebuilds, installs, and restarts the app if it was running.
 
@@ -280,7 +226,7 @@ afm update rollback  # put the previous build back
 2. **Check.** Run `git fetch origin` in the checkout and compare `HEAD` with `origin/<branch>`. If the checkout is missing or isn't a git repo, fall back to the GitHub API (`GET /repos/ry-ops/afm-studio/commits/main`) and offer to clone it again.
 3. **Pull safely.** Only fast-forward. Stop and explain if the working tree has uncommitted changes, the branch has diverged, or you're on a branch other than the one the app was built from. Never stash, reset or force anything.
 4. **Build and test before installing.** Build into `build/`, then run `afm-selftest --offline`. A failed build or test leaves the installed app untouched and shows the log.
-5. **Install and restart.** The app can't replace itself while it runs, so a small detached helper does it. The helper waits for the app to quit, installs the new copy the way `--install` does, relinks `afm`, and reopens the app with `open -a "AFM Studio"`. Before quitting, the app saves open chats. It also warns when terminal tabs are running something, because restarting ends those shells.
+5. **Install and restart.** The app can't replace itself while it runs, so a small detached helper does it. The helper waits for the app to quit, installs the new copy the way `--install` does, relinks `afm`, and reopens the app with `open -a "AFM Studio"`. Before quitting, the app saves open chats.
 6. **Keep a way back.** The previous app is kept as `build/AFM Studio.previous.app`, and `afm update rollback` reinstalls it.
 
 ### Rules it follows
@@ -291,19 +237,8 @@ afm update rollback  # put the previous build back
 
 ### Open questions
 
-- **Keychain prompts.** Settled: builds signed with the local identity from `scripts/make-signing-identity.sh` keep the same identity, so Keychain approvals survive updates. Ad-hoc builds still ask again.
 - **Swift toolchain changes.** A macOS or Command Line Tools update can break the build. The update tool should say when the failure looks like a toolchain problem rather than a code problem.
 - **Releases versus commits.** Settled for now: updates follow tagged releases. A setting to follow every commit on `main` could come later for people who build from source.
-
-## 2. macOS 27 and AFM 3
-
-AFM Studio now requires macOS 27, so these can use the macOS 27 SDK directly.
-
-- **Image input.** Attach images in chat, recipes and batch runs, and accept image content in the OpenAI-compatible API and MCP tools.
-- **Private Cloud Compute model.** Offer Apple's server model alongside the on-device one, with a clear label wherever a request leaves the Mac.
-- **Dynamic Profiles.** Switch model, tools and instructions within one chat, for example handing a hard step to the server model.
-- **Evaluations.** Run a recipe against saved test cases and report regressions, and add an `afm eval` command.
-- **Adapters for AFM 3.** The macOS 27 SDK removed the adapter API, so AFM Studio removed adapter support. Bring it back if Apple ships a replacement.
 
 ## Parked: Siri and Shortcuts
 

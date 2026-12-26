@@ -63,14 +63,7 @@ public struct AFMSettings: Codable, Sendable, Equatable {
     public var defaultTools: [ToolKind] = ToolKind.safeDefaults
     public var serverPort: Int = 11535
     public var mcpAllowFileTools: Bool = false
-    /// Claude (cloud) settings. The API key itself lives only in the Keychain.
-    public var claudeModel: String = ClaudeModel.defaultID
-    public var claudeEffort: String = "medium"
-    public var autoHookClaudeCode: Bool = true
-    public var autoHookClaudeDesktop: Bool = true
-    /// On/off switches per integration id. Integration data lives in its own file; credentials in the Keychain.
-    public var integrationPrefs: [String: IntegrationPrefs] = [:]
-    /// Off until you turn it on, like every other network feature. Checks GitHub at most once a day.
+    /// Off until you turn it on. Checks GitHub at most once a day.
     public var checkForUpdates: Bool = false
 
     public init() {}
@@ -85,7 +78,7 @@ public struct AFMSettings: Codable, Sendable, Equatable {
 
     /// Saves only what changed since `base`, on top of whatever is on disk now, and returns the result.
     /// The app keeps its settings in memory while the CLI edits the same file: saving the app's whole
-    /// copy would undo those edits, for example switching a disabled integration back on.
+    /// copy would undo those edits, for example switching update checks back on.
     @discardableResult
     public func save(changedSince base: AFMSettings) -> AFMSettings {
         let merged = AFMSettings.loadIfPresent().flatMap { merging(onto: $0, since: base) } ?? self
@@ -98,22 +91,17 @@ public struct AFMSettings: Codable, Sendable, Equatable {
             (try? JSONEncoder().encode(s)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         }
         // Working on the encoded form covers every setting, including ones added later.
-        func merge(_ mine: [String: Any], _ base: [String: Any], _ disk: [String: Any], nested: Bool) -> [String: Any] {
+        func merge(_ mine: [String: Any], _ base: [String: Any], _ disk: [String: Any]) -> [String: Any] {
             var out = disk
             for key in Set(mine.keys).union(base.keys) {
                 let m = mine[key], b = base[key]
                 if (m as? NSObject) == (b as? NSObject) { continue }
-                // Each switch of each integration is its own setting.
-                if nested || key == "integrationPrefs", let m = m as? [String: Any] {
-                    out[key] = merge(m, (b as? [String: Any]) ?? [:], (disk[key] as? [String: Any]) ?? [:], nested: true)
-                } else {
-                    out[key] = m
-                }
+                out[key] = m
             }
             return out
         }
         guard let m = object(self), let b = object(base), let d = object(disk),
-              let data = try? JSONSerialization.data(withJSONObject: merge(m, b, d, nested: false)) else { return nil }
+              let data = try? JSONSerialization.data(withJSONObject: merge(m, b, d)) else { return nil }
         return try? JSONDecoder().decode(AFMSettings.self, from: data)
     }
 
@@ -133,11 +121,6 @@ public struct AFMSettings: Codable, Sendable, Equatable {
         defaultTools = (try? c.decode([ToolKind].self, forKey: .defaultTools)) ?? d.defaultTools
         serverPort = (try? c.decode(Int.self, forKey: .serverPort)) ?? d.serverPort
         mcpAllowFileTools = (try? c.decode(Bool.self, forKey: .mcpAllowFileTools)) ?? d.mcpAllowFileTools
-        claudeModel = (try? c.decode(String.self, forKey: .claudeModel)) ?? d.claudeModel
-        claudeEffort = (try? c.decode(String.self, forKey: .claudeEffort)) ?? d.claudeEffort
-        autoHookClaudeCode = (try? c.decode(Bool.self, forKey: .autoHookClaudeCode)) ?? d.autoHookClaudeCode
-        autoHookClaudeDesktop = (try? c.decode(Bool.self, forKey: .autoHookClaudeDesktop)) ?? d.autoHookClaudeDesktop
-        integrationPrefs = (try? c.decode([String: IntegrationPrefs].self, forKey: .integrationPrefs)) ?? [:]
         checkForUpdates = (try? c.decode(Bool.self, forKey: .checkForUpdates)) ?? d.checkForUpdates
     }
 }

@@ -1,15 +1,12 @@
 import SwiftUI
 import AppKit
 import AFMKit
-import AFMGitHub
-import AFMJev
 
 @main
 struct AFMStudioApp: App {
     @ViewState private var app = AppState()
 
     init() {
-        AppState.installIntegrations()
         // Lets the app behave normally even when launched as a bare executable (swift run).
         NSApplication.shared.setActivationPolicy(.regular)
         DispatchQueue.main.async { NSApp.activate() }
@@ -45,26 +42,7 @@ struct AFMStudioApp: App {
                 Button("Benchmark") { app.pane = .bench }.keyboardShortcut("6")
                 Button("History") { app.pane = .history }.keyboardShortcut("7")
                 Button("Model") { app.pane = .model }.keyboardShortcut("8")
-                Button("Claude") { app.pane = .claude }.keyboardShortcut("0")
-                Button("CLI & API") { app.pane = .integrations }.keyboardShortcut("9")
-                Button("Integrations") { app.pane = .integrationsHub }.keyboardShortcut("i", modifiers: [.command, .shift])
-                Button("GitHub") { app.pane = .github }.keyboardShortcut("g", modifiers: [.command, .shift])
-            }
-            CommandMenu("Terminal") {
-                Button(app.terminal.visible ? "Hide Terminal" : "Show Terminal") { app.terminal.toggle() }
-                    .keyboardShortcut("`", modifiers: .control)
-                Button("New Terminal") { app.terminal.newTab() }
-                    .keyboardShortcut("`", modifiers: [.control, .shift])
-                Button("New Terminal in Folder…") { app.terminal.newTabInFolder() }
-                Divider()
-                Button("Explain Output") { app.terminal.explain() }
-                    .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(app.terminal.current == nil || !app.status.available)
-                Button("Clear") { app.terminal.clear() }
-                    .disabled(app.terminal.current == nil)
-                Divider()
-                Button("Larger Text") { app.terminal.changeFont(by: 1) }
-                Button("Smaller Text") { app.terminal.changeFont(by: -1) }
+                Button("CLI & API") { app.pane = .cliAPI }.keyboardShortcut("9")
             }
         }
 

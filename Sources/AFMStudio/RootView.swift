@@ -10,37 +10,14 @@ struct RootView: View {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
         } detail: {
-            @Bindable var term = app.terminal
-            GeometryReader { geo in
-                VStack(spacing: 0) {
-                    if !(app.terminal.visible && app.terminal.maximized) {
-                        // Panes are designed to fit 520 × 400 points. Below that they scroll rather than overlap.
-                        paneContent.scrollsWhenSmallerThan(width: 520, height: 400)
-                    }
-                    if app.terminal.visible {
-                        if !app.terminal.maximized {
-                            PanelResizeHandle(height: $term.height, maxHeight: geo.size.height - 160)
-                        }
-                        TerminalPanel()
-                            .frame(height: app.terminal.maximized ? nil : min(app.terminal.height, max(120, geo.size.height - 160)))
-                            .frame(maxHeight: app.terminal.maximized ? .infinity : nil)
-                    }
-                }
-            }
+            // Panes are designed to fit 520 × 400 points. Below that they scroll rather than overlap.
+            paneContent.scrollsWhenSmallerThan(width: 520, height: 400)
             .sheet(isPresented: Bindable(app.updates).showSheet) { UpdateSheet().environment(app) }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { app.terminal.toggle() } label: {
-                        Label("Terminal", systemImage: app.terminal.visible ? "terminal.fill" : "terminal")
-                    }
-                    .help("Show or hide the terminal (⌃`)")
-                }
-            }
         }
     }
 
     @ViewBuilder private var paneContent: some View {
-        if !app.status.available, app.pane != .model, app.pane != .integrations, app.pane != .claude, app.pane != .github, app.pane != .integrationsHub {
+        if !app.status.available, app.pane != .model, app.pane != .cliAPI {
             UnavailableView(status: app.status)
         } else {
             switch app.pane {
@@ -53,10 +30,7 @@ struct RootView: View {
             case .bench: BenchView()
             case .history: HistoryView()
             case .model: ModelView()
-            case .claude: ClaudeView()
-            case .github: GitHubView()
-            case .integrationsHub: IntegrationsHubView()
-            case .integrations: IntegrationsView()
+            case .cliAPI: CLIAPIView()
             case nil: RecipesView()
             }
         }
@@ -104,16 +78,9 @@ struct Sidebar: View {
                 Label("Benchmark", systemImage: "speedometer").tag(Pane.bench)
                 Label("History", systemImage: "clock.arrow.circlepath").tag(Pane.history)
             }
-            Section("Integrations") {
-                Label("All Integrations", systemImage: "puzzlepiece.extension").tag(Pane.integrationsHub)
-                if app.settings.integrationPrefs["github"]?.enabled == true {
-                    Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right").tag(Pane.github)
-                }
-            }
             Section("System") {
                 Label("Model", systemImage: "cpu").tag(Pane.model)
-                Label("Claude", systemImage: "brain").tag(Pane.claude)
-                Label("CLI & API", systemImage: "terminal").tag(Pane.integrations)
+                Label("CLI & API", systemImage: "terminal").tag(Pane.cliAPI)
             }
         }
         .listStyle(.sidebar)
@@ -148,7 +115,7 @@ struct Sidebar: View {
 
     func subtitle(_ s: ChatSessionRecord) -> String {
         let n = s.messages.filter { $0.role != .notice }.count
-        let src = s.source == "mcp" ? "Claude" : s.source == "cli" ? "Terminal" : "Studio"
+        let src = s.source == "mcp" ? "MCP" : s.source == "cli" ? "Terminal" : "Studio"
         return "\(src) · \(n) message\(n == 1 ? "" : "s") · \(s.updated.formatted(.relative(presentation: .named)))"
     }
 }

@@ -1,6 +1,6 @@
 # Vision: a Mac that only has what you need
 
-AFM Studio already brings Apple's on-device model to the app, the terminal and Claude. This document describes where it's headed next: helping keep a Mac clean, so that everything installed on it is there for a reason you can name.
+AFM Studio already brings Apple's on-device model to the app, the terminal and MCP clients such as Claude. This document describes where it's headed next: helping keep a Mac clean, so that everything installed on it is there for a reason you can name.
 
 It isn't a cleaner. Cache and junk cleaners already do that job well. AFM Studio's part is knowing **what you have, why you have it and what still needs it**, so that cleaning up never breaks something.
 
@@ -63,7 +63,7 @@ The on-device model doesn't do this work. It writes the explanation once the fac
 
 ## Who does what
 
-- **AFM Studio inventory (planned, read-only).** A local module, off until you turn it on like the other integrations. It scans what's installed, reads each repo's declarations, checks the links above in Swift, and shows the three lists in an Inventory pane. Its MCP tools give Claude the same view without running dozens of shell commands (`afm_inventory`, `afm_inventory_why`, `afm_inventory_orphans`). It never deletes anything.
+- **AFM Studio inventory (planned, read-only).** A local module, off until you turn it on. It scans what's installed, reads each repo's declarations, checks the links above in Swift, and shows the three lists in an Inventory pane. Its MCP tools give Claude the same view without running dozens of shell commands (`afm_inventory`, `afm_inventory_why`, `afm_inventory_orphans`). It never deletes anything.
 - **A Claude Code skill.** Helps a repo write down what it needs, and carries out the cleanups you approve, showing each command before it runs it.
 - **Your existing cleaner.** Caches and system junk, as now.
 

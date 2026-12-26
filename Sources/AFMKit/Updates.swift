@@ -152,7 +152,7 @@ public enum Updates {
     /// How to install a release, for whichever way this copy was installed.
     public static func howToUpdate(_ r: ReleaseInfo, source: String?) -> String {
         if let source {
-            return "cd \(ClaudeHook.shellQuote(source))\ngit pull --ff-only\nbash scripts/build-app.sh --install"
+            return "cd \(CLILink.shellQuote(source))\ngit pull --ff-only\nbash scripts/build-app.sh --install"
         }
         return "Download \(r.appZip?.name ?? "the app") from \(r.url), unzip it and move AFM Studio to Applications."
     }

@@ -296,7 +296,7 @@ class Site(unittest.TestCase):
         inside = dict((build.plain(a), build.plain(b)) for a, b in build.table(build.section(README, "What's inside"))[1:])
         self.assertIn(f"{len(build.RECIPES)} recipes", " ".join(inside.values()), "the README counts the recipes too")
         self.assertIn(f"{len(build.MCP)} tools", " ".join(inside.values()), "the README counts the MCP tools too")
-        mcp_table = " ".join(" ".join(r) for r in build.table(build.section(README, "Claude integration"))[1:])
+        mcp_table = " ".join(" ".join(r) for r in build.table(build.section(README, "MCP server"))[1:])
         for t in build.MCP:
             self.assertIn(t["name"], mcp_table, "every MCP tool is in the README's table")
         visible = self.pages["index.html"].visible()

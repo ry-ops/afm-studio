@@ -1,12 +1,10 @@
 import SwiftUI
 import AFMKit
 import AFMServer
-import AFMGitHub
-import AFMJev
 
 enum Pane: Hashable {
     case chat(String)
-    case recipes, structured, batch, compare, tokens, bench, history, model, claude, integrations, github, integrationsHub
+    case recipes, structured, batch, compare, tokens, bench, history, model, cliAPI
 }
 
 @Observable @MainActor
@@ -20,26 +18,14 @@ final class AppState {
     private var savedSettings = AFMSettings()
     var chatModels: [String: ChatViewModel] = [:]
     let server = ServerController()
-    let claude = ClaudeState()
-    let github = GitHubState()
-    let terminal = TerminalStore()
     let updates = UpdateState()
 
-    /// The integrations this app ships. Installed here, before the first recipe list is built,
-    /// because SwiftUI creates AppState before the App's own init body runs.
-    static func installIntegrations() {
-        if IntegrationRegistry.all.isEmpty { IntegrationRegistry.install([GitHubIntegration(), JevIntegration()]) }
-    }
-
     init() {
-        Self.installIntegrations()
         savedSettings = settings
         reloadSessions()
         reloadRecipes()
         if let first = sessions.first { pane = .chat(first.id) }
-        claude.refreshKey()
-        let s = settings
-        Task { await claude.sync(settings: s) }
+        Task.detached { CLILocator.linkIfInstalled() }
         Task { await watch() }
         updates.startBackgroundChecks { [weak self] in self?.settings.checkForUpdates == true }
     }
@@ -65,13 +51,8 @@ final class AppState {
 
     private func reloadSettings() {
         guard settings == savedSettings, let disk = AFMSettings.loadIfPresent(), disk != settings else { return }
-        let integrationsChanged = disk.integrationPrefs != settings.integrationPrefs
         savedSettings = disk
         settings = disk
-        if integrationsChanged {
-            reloadRecipes()
-            Task { await github.refreshStatus() }
-        }
     }
 
     func reloadSessions() { sessions = SessionStore.shared.list() }
@@ -79,8 +60,7 @@ final class AppState {
 
     func newChat() {
         let r = ChatSessionRecord(instructions: settings.defaultInstructions, config: settings.defaultConfig,
-                                  options: settings.defaultOptions, tools: settings.defaultTools, source: "studio",
-                                  integrations: ChatSessionRecord.defaultIntegrations)
+                                  options: settings.defaultOptions, tools: settings.defaultTools, source: "studio")
         SessionStore.shared.save(r)
         reloadSessions()
         pane = .chat(r.id)
@@ -88,7 +68,7 @@ final class AppState {
 
     func chatModel(_ id: String) -> ChatViewModel {
         if let m = chatModels[id] { return m }
-        let rec = SessionStore.shared.load(id) ?? ChatSessionRecord(id: id, integrations: ChatSessionRecord.defaultIntegrations)
+        let rec = SessionStore.shared.load(id) ?? ChatSessionRecord(id: id)
         let m = ChatViewModel(engine: ChatEngine(record: rec), app: self)
         chatModels[id] = m
         return m
