@@ -1,8 +1,6 @@
 import Foundation
 import AFMKit
 import AFMServer
-import AFMGitHub
-import AFMJev
 
 // MARK: - Arguments
 
@@ -31,7 +29,6 @@ struct Args {
     var limit = 20
     var stats = false
     var help = false
-    var fetchOnly = false
 
     var options: GenOptions { GenOptions(temperature: temperature, maxTokens: maxTokens, sampling: sampling, topK: topK, topP: topP, seed: seed) }
     var config: ModelConfig {
@@ -91,10 +88,7 @@ func parseArgs(_ raw: [String]) -> Args {
         case "--rounds", "--runs": a.rounds = Int(value(arg)) ?? 1
         case "-n", "--limit": a.limit = Int(value(arg)) ?? 20
         case "--stats", "-v": a.stats = true
-        case "--fetch-only": a.fetchOnly = true
         case "--version": a.positionals.insert("version", at: 0)
-        case "--chat", "--claude", "--model", "--effort", "--base", "--from", "--to", "--focus", "--notes", "--from-repo", "--days", "--engine", "--option", "--level":
-            a.positionals.append(arg); a.positionals.append(value(arg))
         default:
             fail("unknown option \(arg)", hint: "Run `afm --help`.", code: 2)
         }
@@ -169,15 +163,13 @@ final class PrintState: @unchecked Sendable {
 // MARK: - Commands
 
 let help = """
-\(bold("afm")) — Apple's on-device foundation model from your terminal, Claude and any OpenAI client.
+\(bold("afm")) — Apple's on-device foundation model from your terminal, MCP clients and any OpenAI client.
 
 \(bold("USAGE"))
   afm [ask] "prompt"              One-shot prompt (stdin is added as context)
   afm chat [--session NAME]       Interactive chat, saved and resumable
   afm run RECIPE [text]           Run a recipe on text, --file or stdin
   afm recipes                     List recipes
-  afm run gh-open-prs [owner/repo] Recipes that read GitHub fetch their own input
-  afm run RECIPE --fetch-only     Print what a GitHub recipe reads, without the model
   afm extract --fields SPEC       JSON extraction, e.g. --fields "name:string, total:number"
   afm extract --schema FILE       JSON extraction with a JSON Schema file
   afm tokens [text]               Count tokens with the on-device tokenizer
@@ -186,15 +178,11 @@ let help = """
   afm sessions [show|rm|export ID]
   afm history [-n N]              Recent runs from every surface
   afm tools                       Tools the model can call
-  afm mcp                         Run the MCP server on stdio (for Claude)
-  afm mcp config                  Print the commands to register it with Claude
+  afm mcp                         Run the MCP server on stdio
+  afm mcp config                  Print how to register it with Claude and other clients
   afm serve [--port 11535]        OpenAI-compatible server on 127.0.0.1
   afm studio                      Open the AFM Studio app
   afm update [check]              Check GitHub for a newer release (afm update auto on|off)
-  afm claude ...                  Claude via your API key, compare, MCP hook (afm claude help)
-  afm integrations                List integrations and turn them on or off (all start off)
-  afm github ...                  Digests, summaries, triage, PR text, release notes, blog drafts (afm github help)
-  afm jev ...                     Jev decisions: yes/no, choice and scale questions with probabilities (afm jev help)
 
 \(bold("OPTIONS"))
   -s, --system TEXT     Instructions (system prompt)
@@ -239,40 +227,8 @@ func cmdRun(_ a: Args) async {
         fail("which recipe?", hint: "Run `afm recipes` to list them.", code: 2)
     }
     guard let recipe = RecipeBook.shared.find(id) else { fail("no recipe named \(id)", hint: "Run `afm recipes`.", code: 2) }
-    var params = a.params
-    let input: String
-    if recipe.hasSource {
-        // It fetches its own input. A word after the name fills its first empty parameter
-        // (`afm run gh-postmortem owner/repo#12`), and stdin is left alone, so a caller holding
-        // the pipe open can't hang it. Give --file to run it on your own material instead.
-        let rest = Array(a.positionals.dropFirst())
-        if !rest.isEmpty {
-            guard let p = recipe.params.first(where: { $0.defaultValue.isEmpty && (params[$0.key] ?? "").isEmpty }) else {
-                fail("\(id) takes no text", hint: "Set its options with -p KEY=VALUE; see `afm recipes`.", code: 2)
-            }
-            params[p.key] = rest.joined(separator: " ")
-        }
-        input = a.file.map(readFileArg) ?? ""
-    } else {
-        if a.fetchOnly { fail("\(id) doesn't fetch anything", hint: "--fetch-only works with recipes that read GitHub, such as gh-open-prs.", code: 2) }
-        input = gatherInput(a, positionals: Array(a.positionals.dropFirst()))
-        if input.isEmpty && recipe.needsInput { fail("no input", hint: "Pass text, --file PATH, or pipe into afm.", code: 2) }
-    }
-    if a.fetchOnly {
-        do {
-            var progress: (@Sendable (String) -> Void)? = nil
-            if stderrTTY { progress = { s in eprint(dim("  … \(s)", tty: true)) } }
-            let m = try await RecipeSources.fetch(recipe, params: params, onProgress: progress)
-            if a.json {
-                let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-                struct Fetched: Encodable { let query: String; let items: [SourceItem]; let text: String }
-                out(String(decoding: (try? enc.encode(Fetched(query: m.description, items: m.items, text: m.text))) ?? Data(), as: UTF8.self))
-            } else {
-                out(m.isEmpty ? (m.emptyMessage ?? "Nothing matched.") : m.text)
-            }
-        } catch { fail(error) }
-        return
-    }
+    let input = gatherInput(a, positionals: Array(a.positionals.dropFirst()))
+    if input.isEmpty && recipe.needsInput { fail("no input", hint: "Pass text, --file PATH, or pipe into afm.", code: 2) }
     requireModel()
     let streaming = shouldStream(a)
     let printer = streamPrinter()
@@ -282,14 +238,11 @@ func cmdRun(_ a: Args) async {
         let partial: (@Sendable (String) -> Void)? = streaming ? printer : nil
         var progress: (@Sendable (RecipeRunner.Progress) -> Void)? = nil
         if stderrTTY { progress = { p in eprint(dim("  … \(p.stage)", tty: true)) } }
-        let r = try await RecipeRunner.run(recipe, input: input, params: params, options: a.options, config: cfg,
+        let r = try await RecipeRunner.run(recipe, input: input, params: a.params, options: a.options, config: cfg,
                                            onPartial: partial, onProgress: progress)
         if streaming { out("") }
         printResult(r, a: a, streamed: streaming)
-        if !a.json, let items = r.sources, !items.isEmpty {
-            eprint(dim("\nRead \(items.count) item\(items.count == 1 ? "" : "s"). Links: afm run \(recipe.id) --fetch-only --json", tty: stderrTTY))
-        }
-        History.append(HistoryEntry(source: "cli", kind: "recipe", title: recipe.title, input: r.sourceText ?? input, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
+        History.append(HistoryEntry(source: "cli", kind: "recipe", title: recipe.title, input: input, output: r.text, seconds: r.seconds, outputTokens: r.outputTokens))
     } catch { if streaming { out("") }; fail(error) }
 }
 
@@ -328,7 +281,6 @@ func cmdRecipes(_ a: Args) {
             var line = "  \(accent(id)) \(r.summary)"
             if r.isStructured { line += dim(" [json]") }
             if !r.isBuiltin { line += dim(" [yours]") }
-            if let src = r.source { line += dim(" [reads \(IntegrationRegistry.find(src.integrationID)?.name ?? src.integrationID)]") }
             out(line)
             for p in r.params {
                 let choices = p.choices.map { " (" + $0.joined(separator: " | ") + ")" } ?? ""
@@ -445,9 +397,9 @@ func cmdMCP(_ a: Args) async {
     if a.positionals.first == "config" {
         let path = executablePath()
         out(bold("Claude Code") + dim("  (available in every project)"))
-        out("  claude mcp add --scope user afm -- \"\(path)\" mcp\n")
+        out("  \(MCPSetup.claudeCodeCommand(cli: path))\n")
         out(bold("Claude Desktop") + dim("  ~/Library/Application Support/Claude/claude_desktop_config.json"))
-        out(JSONSchemaConverter.jsonText(["mcpServers": ["afm": ["command": path, "args": ["mcp"]]]]))
+        out(MCPSetup.clientJSON(cli: path))
         if path.contains("/.build/") { out(warn("\nThis binary is inside .build. Install it first (bash scripts/install.sh) so the path stays stable.")) }
         return
     }
@@ -491,15 +443,9 @@ func cmdChat(_ a: Args) async {
     requireModel()
     let id = a.session ?? "cli-" + String(UUID().uuidString.prefix(8)).lowercased()
     let engine = ChatEngine.open(id: id, source: "cli")
-    let isNew = !engine.record.messages.contains { $0.role == .user }
     engine.update { r in
-        if isNew, r.integrations == nil { r.integrations = ChatSessionRecord.defaultIntegrations }
         if let s = a.system { r.instructions = s }
         if !a.tools.isEmpty { r.tools = a.tools }
-        // Files with web fetch was already warned about when the options were read.
-        if ToolKind.riskWarning(r.tools) == nil, let w = ToolKind.riskWarning(r.tools, integrations: r.integrations ?? []) {
-            eprint(paint("afm: warning: ", "33", tty: stderrTTY) + w)
-        }
         r.options = a.options
         r.config = a.config
     }
@@ -556,10 +502,14 @@ func cmdChat(_ a: Args) async {
 
 // MARK: - Main
 
-IntegrationRegistry.install([GitHubIntegration(), JevIntegration()])
 var args = parseArgs(Array(CommandLine.arguments.dropFirst()))
-let commands: Set<String> = ["ask", "chat", "run", "recipes", "extract", "tokens", "status", "bench", "sessions", "history", "tools", "mcp", "serve", "studio", "claude", "github", "gh", "jev", "integrations", "update", "help", "version"]
+let commands: Set<String> = ["ask", "chat", "run", "recipes", "extract", "tokens", "status", "bench", "sessions", "history", "tools", "mcp", "serve", "studio", "update", "help", "version"]
+/// Commands removed in 0.3.0. Without this, `afm github digest` would be sent to the model as a prompt.
+let removed: Set<String> = ["claude", "github", "gh", "jev", "integrations"]
 var command = "ask"
+if let first = args.positionals.first, removed.contains(first) {
+    fail("afm \(first) was removed in 0.3.0", hint: "AFM Studio now uses only Apple's on-device model. To ask about \(first), put the whole prompt in quotes.", code: 2)
+}
 if let first = args.positionals.first, commands.contains(first) {
     command = first
     args.positionals.removeFirst()
@@ -582,10 +532,6 @@ case "tools": cmdTools(args)
 case "mcp": await cmdMCP(args)
 case "serve": await cmdServe(args)
 case "studio": cmdStudio()
-case "claude": await cmdClaude(args)
-case "github", "gh": await cmdGitHub(args)
-case "jev": await cmdJev(args)
-case "integrations": cmdIntegrations(args)
 case "update": await cmdUpdate(args)
 default: out(help)
 }

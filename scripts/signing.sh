@@ -9,5 +9,5 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$SIGN_NAME
   case "$SIGN_NAME" in "Developer ID Application:"*) SIGN_FLAGS="--options runtime --timestamp" ;; esac
 else
   SIGN="-"
-  SIGN_NOTE="ad hoc (run scripts/make-signing-identity.sh so the Keychain remembers your approvals across rebuilds)"
+  SIGN_NOTE="ad hoc (run scripts/make-signing-identity.sh so macOS remembers your permissions across rebuilds)"
 fi

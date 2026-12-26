@@ -905,10 +905,9 @@ def guards_narrow() -> str:
 
 SWITCH_TITLE = "What leaves your Mac, one switch per feature"
 SWITCH_ALT = (
-    "Your Mac on the left with the on-device model inside: prompts to it never leave. Six features can use the network, "
-    "and every one starts off: the Fetch web page tool talks to the URL the model picks; the GitHub integration and "
-    "update checks talk to api.github.com; the Jev integration talks to api.typesafe.ai; Claude features and blog drafts "
-    "written by Claude talk to api.anthropic.com. With every switch off, as it starts, nothing leaves your Mac."
+    "Your Mac on the left with the on-device model inside: prompts to it never leave. Two features can use the network, "
+    "and each one starts off: the Fetch web page tool talks to the URL the model picks, and update checks talk to "
+    "api.github.com. With every switch off, as it starts, nothing leaves your Mac."
 )
 
 
@@ -925,13 +924,14 @@ def switch_rows(rows: list[tuple[str, str, str]]) -> tuple[list[str], list[tuple
 
 def switch_wide(rows: list[tuple[str, str, str]]) -> str:
     hosts, feats = switch_rows(rows)
-    W, H = 960, 420
+    W, H = 960, 100 + 78 * max(len(feats), len(hosts))
+    mid = (48 + H - 32) / 2
     o = [dots(W, H, "sw-dots")]
     o.append(label(32, 36, "Your Mac"))
-    o.append(r(16, 48, 470, 340, "mac", 20))
-    o.append(chip(36, 140, 170, 126, "sw-glow", [("on-device model", "", 14, 700), ("prompts never", "mono dim", 10.5, 0), ("leave the Mac", "mono dim", 10.5, 0)]))
-    ys = [74 + i * 52 for i in range(len(feats))]
-    hy = [92 + j * 78 for j in range(len(hosts))]
+    o.append(r(16, 48, 470, H - 80, "mac", 20))
+    o.append(chip(36, mid - 58, 170, 116, "sw-glow", [("on-device model", "", 14, 700), ("prompts never", "mono dim", 10.5, 0), ("leave the Mac", "mono dim", 10.5, 0)]))
+    ys = [mid + (i - (len(feats) - 1) / 2) * 52 for i in range(len(feats))]
+    hy = [mid + (j - (len(hosts) - 1) / 2) * 78 for j in range(len(hosts))]
     o.append(label(700, 36, "Talks to"))
     for i, (feat, j) in enumerate(feats):
         y = ys[i]
@@ -941,20 +941,21 @@ def switch_wide(rows: list[tuple[str, str, str]]) -> str:
     for j, h in enumerate(hosts):
         y = hy[j]
         o.append(f'<g class="host" data-h="{j}">' + r(690, y - 24, 238, 48, "card", 10) + t(708, y + 5, h, "mono", 12.5, weight=600) + "</g>")
-    o.append(t(250, 410, "Every switch starts off.", "mono dim", 11.5, "middle"))
+    o.append(t(250, H - 10, "Every switch starts off.", "mono dim", 11.5, "middle"))
     return svg(W, H, "wide switchboard", SWITCH_TITLE, SWITCH_ALT, "sw", "".join(o))
 
 
 def switch_narrow(rows: list[tuple[str, str, str]]) -> str:
     hosts, feats = switch_rows(rows)
-    W, H = 340, 640
+    top = 126 + 38 * len(feats)  # the bottom of the Mac
+    W, H = 340, top + 50 + 52 * len(hosts)
     o = [dots(W, H, "sv-dots")]
     o.append(label(6, 20, "Your Mac", 10))
-    o.append(r(2, 30, 336, 344, "mac", 18))
+    o.append(r(2, 30, 336, top - 30, "mac", 18))
     o.append(chip(18, 46, 304, 64, "sv-glow", [("on-device model", "", 13.5, 700), ("prompts never leave the Mac", "mono dim", 10, 0)]))
     ys = [140 + i * 38 for i in range(len(feats))]
-    hy = [426 + j * 52 for j in range(len(hosts))]
-    o.append(label(6, 404, "Talks to", 10))
+    hy = [top + 52 + j * 52 for j in range(len(hosts))]
+    o.append(label(6, top + 28, "Talks to", 10))
     for i, (feat, j) in enumerate(feats):
         y = ys[i]
         lane = 312 - i * 6
@@ -1071,9 +1072,6 @@ ICONS = {
     '<g class="sw"><circle class="a" cx="20" cy="22" r="2"/></g>',
     "api": '<path d="M8 14h28M8 22h28M8 30h28"/><path class="a" d="M14 10v8M26 18v8M18 26v8"/><circle class="a led1" cx="36" cy="14" r="1.4"/>'
     '<circle class="a led2" cx="36" cy="22" r="1.4"/><circle class="a led3" cx="36" cy="30" r="1.4"/>',
-    "claude": '<path d="M22 6l3.5 10.5L36 20l-10.5 3.5L22 34l-3.5-10.5L8 20l10.5-3.5z"/><g class="spin"><path class="a" d="M22 2v4M22 34v4M4 20h4M36 20h4"/></g>',
-    "plug": '<rect x="6" y="15" width="14" height="14" rx="3"/><rect x="24" y="15" width="14" height="14" rx="3"/>'
-    '<g class="sw"><circle class="a" cx="13" cy="22" r="3"/></g><path d="M20 22h4"/><path class="a tick" d="M27 22l3 3 5-6"/>',
 }
 
 

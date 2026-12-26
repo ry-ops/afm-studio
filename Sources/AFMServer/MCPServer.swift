@@ -2,7 +2,7 @@ import Foundation
 import AFMKit
 
 /// A Model Context Protocol server over stdio (newline-delimited JSON-RPC 2.0).
-/// Exposes Apple's on-device model to Claude Code, Claude Desktop and any MCP client.
+/// Exposes Apple's on-device model to any MCP client.
 public final class MCPServer: @unchecked Sendable {
     public static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
     public let gate = ModelGate()
@@ -122,7 +122,7 @@ public final class MCPServer: @unchecked Sendable {
         case "ping":
             return [:]
         case "tools/list":
-            return ["tools": MCPTools.definitions(allowFiles: true) + IntegrationRegistry.mcpTools.map(\.mcpDefinition)]
+            return ["tools": MCPTools.definitions(allowFiles: true)]
         case "tools/call":
             guard let name = params["name"] as? String else { throw RPCError(code: -32602, message: "Missing tool name") }
             let args = (params["arguments"] as? [String: Any]) ?? [:]
@@ -156,14 +156,7 @@ public final class MCPServer: @unchecked Sendable {
         let start = Date()
         do {
             let out: ToolOutput
-            if IntegrationRegistry.isIntegrationTool(name) {
-                guard let integ = IntegrationRegistry.mcpTool(named: name) else {
-                    throw AFMError(code: "integration_off", message: "That integration is turned off in AFM Studio.",
-                                   suggestion: "Turn it on (and allow it for Claude) in AFM Studio > Integrations.")
-                }
-                let o = try await gate.serial { try await integ.run(args) }
-                out = ToolOutput(text: o.text, structured: o.json)
-            } else if MCPTools.needsNoModel.contains(name) {
+            if MCPTools.needsNoModel.contains(name) {
                 out = try await MCPTools.call(name, args, server: self)
             } else {
                 out = try await gate.serial { try await MCPTools.call(name, args, server: self) }
@@ -184,13 +177,13 @@ public final class MCPServer: @unchecked Sendable {
         }
     }
 
-    /// Opens an MCP chat. Claude may only continue chats that were started over MCP, so it can't
+    /// Opens an MCP chat. A client may only continue chats that were started over MCP, so it can't
     /// read or rewrite chats from the app or Terminal, and MCP chats never get file or web tools.
     func chat(_ id: String) throws -> ChatEngine {
         chatLock.lock(); defer { chatLock.unlock() }
         if let c = chats[id], !c.isDeleted { return c }   // a deleted chat starts over
         if let existing = SessionStore.shared.load(id), existing.source != "mcp" {
-            throw AFMError(code: "chat_not_shared", message: "Chat \(id) was started outside Claude, so it can't be continued here.",
+            throw AFMError(code: "chat_not_shared", message: "Chat \(id) wasn't started over MCP, so it can't be continued here.",
                            suggestion: "Omit session_id to start a new chat.")
         }
         let c = ChatEngine.open(id: id, source: "mcp")
@@ -202,7 +195,6 @@ public final class MCPServer: @unchecked Sendable {
     static let instructions = """
     AFM Studio gives you Apple's on-device foundation model (about 3B parameters, 4,096-token context) running privately on this Mac. It is free, offline and fast.
     Use it to offload text work: summarizing, extracting fields into JSON, classifying, tagging, rewriting, proofreading and translating.
-    Integration tools (for example afm_github_*) appear only when the user has turned that integration on. The afm_github_* tools read GitHub (read-only) and do the reading and drafting on device: summaries, triage, digests, PR descriptions, release notes, repo briefs, next-step issues and blog drafts. They never post, label or commit; drafts come with pre-filled links the user can open.
     Most tools accept `path` instead of `text`. With `path`, a file in the user's home folder is processed locally and never enters your context, which saves your tokens on large files. Long inputs are split into chunks and combined automatically.
     It is weak at world knowledge, math and writing code. Treat its output as a draft and verify facts.
     """

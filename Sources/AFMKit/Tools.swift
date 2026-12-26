@@ -47,15 +47,9 @@ public enum ToolKind: String, Codable, CaseIterable, Sendable, Identifiable, Has
     public static var safe: [ToolKind] { [.datetime, .calculator, .systemInfo] }
 
     /// A warning when the chosen tools could let a prompt injection read a file and then send it out.
-    /// `integrations` are the ids of the integrations on in the chat.
-    public static func riskWarning(_ tools: some Sequence<ToolKind>, integrations: some Sequence<String> = [String]()) -> String? {
+    public static func riskWarning(_ tools: some Sequence<ToolKind>) -> String? {
         let set = Set(tools)
-        guard set.contains(.fetchURL) else { return nil }
-        guard set.contains(.readFile) || set.contains(.listDirectory) else {
-            let ids = Set(integrations)
-            guard let i = IntegrationRegistry.all.first(where: { ids.contains($0.id) && $0.readsPrivateData }) else { return nil }
-            return "\(i.name) and Fetch web page are both on. A web page or an issue could tell the model to read something private on \(i.name) and send it to a website in a URL. Turn one off unless you trust everything the model will read."
-        }
+        guard set.contains(.fetchURL), set.contains(.readFile) || set.contains(.listDirectory) else { return nil }
         return "File tools and Fetch web page are both on. A web page or file could tell the model to read a file and send it to a website in a URL. Turn one off unless you trust everything the model will read."
     }
 }
@@ -67,18 +61,9 @@ public final class ToolCallTracker: @unchecked Sendable {
     public var onCall: (@Sendable (String) -> Void)?
     public init(onCall: (@Sendable (String) -> Void)? = nil) { self.onCall = onCall }
     public var calls: [String] { lock.lock(); defer { lock.unlock() }; return _calls }
-    private var turnStart = 0
     public func record(_ s: String) {
         lock.lock(); _calls.append(s); lock.unlock()
         onCall?(s)
-    }
-    /// Marks the start of a new answer, for `callsThisTurn`.
-    public func beginTurn() { lock.lock(); turnStart = _calls.count; lock.unlock() }
-    /// How many calls since `beginTurn` start with `prefix`. Tools use it to cap repeats within one answer,
-    /// since each result stays in the model's small context window.
-    public func callsThisTurn(_ prefix: String) -> Int {
-        lock.lock(); defer { lock.unlock() }
-        return _calls.dropFirst(turnStart).filter { $0.hasPrefix(prefix) }.count
     }
 }
 
@@ -204,7 +189,7 @@ public enum FileAccess {
                            suggestion: "Set AFM_ALLOWED_PATHS to allow other folders.")
         }
         if isSensitive(url) {
-            throw AFMError(code: "sensitive_path", message: "\(path) may hold credentials or private app data, so it can't be read by the model or by Claude.",
+            throw AFMError(code: "sensitive_path", message: "\(path) may hold credentials or private app data, so it can't be read by the model or over MCP.",
                            suggestion: "Copy the part you need into a normal file, or paste it as text.")
         }
         return url

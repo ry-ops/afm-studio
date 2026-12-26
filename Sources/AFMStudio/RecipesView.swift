@@ -22,7 +22,7 @@ struct RecipesView: View {
     }
 
     var categories: [String] {
-        let base = ["Understand", "Write", "Extract", "Code", "GitHub"]
+        let base = ["Understand", "Write", "Extract", "Code"]
         let extra = Set(filtered.map(\.category)).subtracting(base).sorted()
         return (base + extra).filter { c in filtered.contains { $0.category == c } }
     }
@@ -66,7 +66,6 @@ struct RecipesView: View {
             }
             .navigationDestination(for: Recipe.self) { RecipeRunView(recipe: $0) }
         }
-        // Integration recipes come and go with their integration's switch.
         .onAppear { app.reloadRecipes() }
         .sheet(item: $editing) { e in
             RecipeEditor(recipe: e.recipe) { saved in
@@ -142,10 +141,6 @@ struct RecipeRunView: View {
                         }
                     }
                     if needsInput { InputEditor(text: $input, minHeight: 240) }
-                    if let src = recipe.source {
-                        Label("Reads \(IntegrationRegistry.find(src.integrationID)?.name ?? src.integrationID) when you run it. Nothing is posted.", systemImage: "arrow.down.circle")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
                     if !recipe.params.isEmpty {
                         Card(title: "Options", symbol: "slider.horizontal.3") {
                             ForEach(recipe.params) { p in
@@ -210,15 +205,6 @@ struct RecipeRunView: View {
                     if output.isEmpty && !running {
                         ContentUnavailableView("No output yet", systemImage: recipe.symbol, description: Text("Run the recipe to see results here."))
                     }
-                }
-                if let items = result?.sources, !items.isEmpty {
-                    DisclosureGroup("Read \(items.count) item\(items.count == 1 ? "" : "s")") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(items, id: \.url) { i in
-                                if let u = URL(string: i.url) { Link("\(i.ref)  \(i.title)", destination: u).lineLimit(1) }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                    }.font(.callout)
                 }
                 if let result { ResultStats(result: result) }
             }

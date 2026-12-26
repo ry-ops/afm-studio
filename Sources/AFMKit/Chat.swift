@@ -37,22 +37,11 @@ public struct ChatSessionRecord: Codable, Identifiable, Sendable, Equatable, Has
     public var summary: String?
     public var contextStart: Int
     public var source: String
-    /// Integration ids (e.g. "github") whose tools the model may call in this chat.
-    public var integrations: [String]?
 
     public init(id: String = UUID().uuidString, title: String = "New chat", instructions: String = ChatSessionRecord.defaultInstructions,
-                config: ModelConfig = .default, options: GenOptions = .default, tools: [ToolKind] = ToolKind.safeDefaults, source: String = "studio",
-                integrations: [String]? = nil) {
+                config: ModelConfig = .default, options: GenOptions = .default, tools: [ToolKind] = ToolKind.safeDefaults, source: String = "studio") {
         self.id = id; self.title = title; self.created = Date(); self.updated = Date(); self.instructions = instructions
         self.config = config; self.options = options; self.tools = tools; self.messages = []; self.summary = nil; self.contextStart = 0; self.source = source
-        self.integrations = integrations
-    }
-
-    /// Integrations a new chat starts with: every one whose "Tools in chat" switch is on. Without this, a new
-    /// chat had none, and the model answered that it couldn't see GitHub.
-    public static var defaultIntegrations: [String]? {
-        let ids = IntegrationRegistry.chatEnabled.map(\.id)
-        return ids.isEmpty ? nil : ids
     }
 
     public static let defaultInstructions = "You are a helpful, accurate assistant running privately on this Mac. Be concise. Use the calculator for any arithmetic and the date tool for the current date or time. Only call a tool when the question needs it. If you don't know something, say so."
@@ -126,7 +115,7 @@ public final class ChatEngine: @unchecked Sendable {
     private var wasSaved: Bool
     public var isDeleted: Bool { wasSaved && !store.exists(record.id) }
     /// When false, file and network tools are left out of the session even if the saved chat has them on.
-    /// The MCP server sets this, so a chat reached from Claude never reads files or fetches pages.
+    /// The MCP server sets this, so a chat reached over MCP never reads files or fetches pages.
     public var allowSensitiveTools = true {
         didSet { if oldValue != allowSensitiveTools { session = nil } }
     }
@@ -146,7 +135,7 @@ public final class ChatEngine: @unchecked Sendable {
         let before = record
         change(&record)
         if before.instructions != record.instructions || before.config != record.config || before.tools != record.tools
-            || before.summary != record.summary || before.integrations != record.integrations {
+            || before.summary != record.summary {
             session = nil
         }
         save()
@@ -177,11 +166,7 @@ public final class ChatEngine: @unchecked Sendable {
         let m = record.config.makeModel()
         guard m.isAvailable else { throw AFMError.unavailable(.current()) }
         model = m
-        var tools = ToolRegistry.make(allowSensitiveTools ? record.tools : record.tools.filter { !$0.isSensitive }, tracker: tracker)
-        let allowed = IntegrationRegistry.chatEnabled
-        for id in record.integrations ?? [] {
-            if let integ = allowed.first(where: { $0.id == id }) { tools += integ.modelTools(tracker: tracker) }
-        }
+        let tools = ToolRegistry.make(allowSensitiveTools ? record.tools : record.tools.filter { !$0.isSensitive }, tracker: tracker)
         var entries: [Transcript.Entry] = [
             .instructions(Transcript.Instructions(segments: [.text(.init(content: effectiveInstructions))],
                                                   toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) }))
@@ -275,7 +260,6 @@ public final class ChatEngine: @unchecked Sendable {
                 let active = tracker
                 let s = session!
                 let callsBefore = active.calls.count
-                active.beginTurn()
                 for try await snap in s.streamResponse(to: Prompt(prompt), options: turnOptions.generationOptions) {
                     out = snap.content
                     onPartial?(out)

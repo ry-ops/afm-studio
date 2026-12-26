@@ -186,7 +186,7 @@ Each new site meets every line, or says in its pull request why a line doesn't a
   light up the words they came from, a terminal replaying three recorded commands. All numbers
   come from `scripts/make-visuals.py`, which the tests read too.
 - A reference generated from the Swift sources themselves (24 recipes with options and long-input
-  handling, 15 MCP tools with required arguments, integration tools, every `afm --help` line, the
+  handling, 15 MCP tools with required arguments, every `afm --help` line, the
   API's routes and models, environment variables), filterable by kind.
 - Eight animated diagrams, one per story band (surfaces, Claude handoff, structured output, long messages, speed,
   terminal, API guards, switchboard), each with its own phone layout.

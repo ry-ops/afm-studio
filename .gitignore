@@ -5,7 +5,7 @@ build/
 xcuserdata/
 .DS_Store
 
-# Secrets never belong in this repo. The Anthropic API key lives in the macOS Keychain.
+# Secrets never belong in this repo.
 .env
 .env.*
 *.env

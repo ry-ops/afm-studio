@@ -23,4 +23,4 @@ Reports that get around any of those protections are in scope. Examples:
 - making `fetch_url` reach a local or private address without `AFM_FETCH_ALLOW_PRIVATE=1`
 - driving the local API server from a web page
 - crashing the app or the servers with a crafted request
-- an integration writing to an outside service, or reading credentials while it's turned off
+- any network request from a feature that is turned off

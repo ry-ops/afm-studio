@@ -6,7 +6,7 @@ Two pages and the files search and answer engines read:
   (the built-in recipes, the MCP tool list, the CLI's help text, the API's routes) and its numbers
   from scripts/make-visuals.py, which holds what real afm runs printed. The site can't drift from
   the repository: a renamed README section or a changed number fails the build or the tests.
-- reference/index.html: every recipe, MCP tool, integration tool, CLI command, API route and
+- reference/index.html: every recipe, MCP tool, CLI command, API route and
   environment variable, searchable, generated from the same sources.
 - JSON-LD (one @graph per page), llms.txt, llms-full.txt, reference.json, sitemap.xml, robots.txt,
   site.webmanifest, 404.html, the ry-ops mark as favicon and the social card (site/og.png).
@@ -60,9 +60,9 @@ STAR = (
 
 # README anchors that have a home on this page; any other #anchor links to the README.
 ANCHORS = {
-    "security-and-privacy": "privacy", "the-terminal": "app", "faq": "faq", "install": "install",
+    "security-and-privacy": "privacy", "faq": "faq", "install": "install",
     "requirements": "install", "the-cli": "cli", "openai-compatible-api": "api", "know-the-model": "model",
-    "integrations": "integrations", "mcp-server": "claude", "claude-integration": "claude",
+    "mcp-server": "claude",
 }  # fmt: skip
 
 
@@ -346,23 +346,6 @@ CATS = list(dict.fromkeys(r["category"] for r in RECIPES))
 TTFT, SPEED = art.bench_numbers()
 
 
-def integration_tools(readme: str) -> list[dict]:
-    """Tools for Claude from the integrations, from the README's GitHub table and Jev section."""
-    out = []
-    for feat, cli, tool in table(subsection(readme, "GitHub"))[1:]:
-        out.append({"name": tool.strip("`"), "integration": "GitHub", "description": feat, "cli": cli.strip("`")})
-    jev = subsection(readme, "Jev")
-    m = re.search(r"\*\*Claude\*\* gets one tool, `(afm_jev_decide)`", jev)
-    assert m, "README lost the Jev tool for Claude"
-    out.append({"name": m.group(1), "integration": "Jev", "description": "Yes/no, multiple-choice and scale decisions with probabilities", "cli": "afm jev ask"})
-    return out
-
-
-def gh_recipes(readme: str) -> list[dict]:
-    rows = table(subsection(readme, "GitHub recipes", "####"))[1:]
-    return [{"id": a.strip("`"), "reads": b, "example": c.strip("`")} for a, b, c in rows]
-
-
 def env_vars(readme: str) -> list[dict]:
     return [{"name": a, "description": b} for a, b in table(section(readme, "Environment variables"))[1:]]
 
@@ -589,7 +572,7 @@ def stack_table(rows: list[list[str]], caption: str = "", cls: str = "tbl stack"
 
 INSIDE_ICONS = {
     "AFM Studio app": "app", "afm CLI": "cli", "MCP server": "mcp",
-    "OpenAI-compatible API": "api", "Claude section": "claude", "Integrations": "plug",
+    "OpenAI-compatible API": "api",
 }  # fmt: skip
 
 # Questions I wrote; every answer is the README's own words, joined (site/test_site.py checks).
@@ -600,7 +583,7 @@ FAQ = [
     ]),
     ("Does anything leave my Mac?", [
         "It's free and works offline, and what you send the model stays on your Mac.",
-        "A few features use the network on purpose, and each one is off until you turn it on.",
+        "Two features use the network on purpose, and each one is off until you turn it on.",
     ]),
     ("What do I need to run it?", [
         "AFM Studio requires macOS 27.1 or later and builds with the macOS 27 SDK.",
@@ -634,9 +617,8 @@ FAQ = [
         "It refuses requests from web pages served by any other site, and it sends no CORS headers.",
         "Any program running as you on this Mac can still call the server.",
     ]),
-    ("Does the GitHub integration post anything?", [
-        "The on-device model does the reading and writing; AFM Studio never posts, labels or commits.",
-        "Drafts come with links that open GitHub pre-filled so you can review and submit them yourself.",
+    ("Do I need an account or an API key?", [
+        "All of it is one Swift package with no third-party dependencies, no accounts and no API keys.",
     ]),
     ("Does `afm` clash with Apple's own `fm` command?", [
         "macOS 27 adds a command-line tool named `fm`.",
@@ -657,16 +639,15 @@ def install_steps(readme: str) -> list[tuple[str, str, str, str]]:
     sdk = fences(req)[0]
     clone = fences(inst)[0]
     status = para(req, "Run `afm status`")
-    hook = fences(section(readme, "Claude integration"))[0]
+    mcp = section(readme, "MCP server")
+    register = sentences(mcp, "Register it yourself;", "the same commands to copy.")
     s = [
         ("Check the SDK", pre(sdk) + f"<p>{inline(para(req, 'If it prints 26.x'))}</p>" + pre(fences(req)[1]),
          "Check which SDK you have: xcrun --show-sdk-version needs 27.0 or later."),
         ("Build and install", pre(clone) + f"<p>{inline(para(inst, 'That builds the app'))}</p>",
          plain(para(inst, "That builds the app"))),
         ("Check the model", pre("afm status") + f"<p>{inline(status)}</p>", plain(status)),
-        ("Connect Claude", f"<p>{inline(sentences(inst, 'On launch, a copy installed', 'registers the MCP server with Claude.'))}</p>"
-         + "<p>To manage the registration yourself:</p>" + pre(hook),
-         plain(sentences(inst, "On launch, a copy installed", "registers the MCP server with Claude."))),
+        ("Connect Claude", f"<p>{inline(register)}</p>" + pre(fences(mcp)[0]), plain(register)),
     ]  # fmt: skip
     return [(f"step-{i}", t, h, p) for i, (t, h, p) in enumerate(s, 1)]
 
@@ -705,8 +686,8 @@ def landing(readme: str, ver: str, today: str) -> str:
         assert key in INSIDE_ICONS, f"no icon for {key!r}"
         cards.append(f'<li><span class="n">0{i}</span>{art.icon(INSIDE_ICONS[key])}<h3>{inline(surface.replace("**", ""))}</h3><p>{inline(what)}</p></li>')
 
-    claude = section(readme, "Claude integration")
-    mcp_intro = para(claude, "AFM Studio registers `afm` with Claude Code")
+    claude = section(readme, "MCP server")
+    mcp_intro = para(claude, "`afm mcp` is a Model Context Protocol server")
     path_par = para(claude, "Most tools accept `path`")
     chat_par = para(claude, "`afm_chat` keeps its own conversations")
     mcp_table = table(claude)
@@ -719,10 +700,6 @@ def landing(readme: str, ver: str, today: str) -> str:
     long_txt = sentences(chat, "A message too long for the context", "Expect about a minute and a half for 10,000 tokens.")
     recipes_txt = app_map["Recipes"]
     more_app = [(t, d) for t, d in app_bul if t not in ("Chat", "Recipes", "Structured output")]
-    term = section(readme, "The terminal")
-    term_intro = para(term, "Press **⌃`**")
-    shortcuts = table(term)
-
     model = bullets(section(readme, "Know the model"))
     cli = section(readme, "The CLI")
     cli_code = fences(cli)[0]
@@ -735,24 +712,13 @@ def landing(readme: str, ver: str, today: str) -> str:
     api_guards = bullets(api)
     api_callers_par = para(api, "Any program running as you")
 
-    integ = section(readme, "Integrations")
-    integ_intro = para(integ, "Integrations connect AFM Studio")
-    switches = bullets(integ)[:3]
-    gh = subsection(readme, "GitHub")
-    gh_intro = para(gh, "Read-only, drafts only.")
-    gh_rows = table(gh)
-    honest = para(readme, "**Honest limits.**")
-    jev = subsection(readme, "Jev")
-    jev_intro = para(jev, "[Jev](https://typesafe.ai)")
-    jev_rows = table(jev)
-
     board, sec_rows = switchboard(readme)
     sec = section(readme, "Security and privacy")
     refused = bullets(sec)
     fetch_par = para(sec, "**Web fetches stay on the public internet.**")
     combo_par = para(sec, "**Tool combinations.**")
     local_par = para(sec, "**Local data.**")
-    files_par = para(sec, "**Files the model and Claude can't read.**")
+    files_par = para(sec, "**Files the model and MCP clients can't read.**")
 
     m27 = section(readme, "macOS 27 and AFM 3")
     m27_intro = para(m27, "In 2026 Apple announced")
@@ -775,7 +741,6 @@ def landing(readme: str, ver: str, today: str) -> str:
                 {"@type": "Thing", "name": "Apple Intelligence", "sameAs": "https://en.wikipedia.org/wiki/Apple_Intelligence"},
                 {"@type": "Thing", "name": "Model Context Protocol", "sameAs": "https://modelcontextprotocol.io"},
                 {"@type": "Thing", "name": "Claude", "sameAs": "https://en.wikipedia.org/wiki/Claude_(language_model)"},
-                {"@type": "SoftwareSourceCode", "name": "SwiftTerm", "codeRepository": "https://github.com/migueldeicaza/SwiftTerm"},
                 *[{"@type": "SoftwareApplication", "name": n, "url": u} for n, u in SIBLINGS],
             ],
             "breadcrumb": {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": NAME, "item": SITE}]},
@@ -858,9 +823,6 @@ def landing(readme: str, ver: str, today: str) -> str:
     guard_notes = "".join(f"<li>{note(t, d)}</li>" for t, d in api_guards)
     m27_notes = "".join(f"<li>{note(t, d)}</li>" for t, d in m27_items)
     app_notes = "".join(f"<li>{note(t, d)}</li>" for t, d in more_app)
-    switch_cards = "".join(
-        f'<li><span class="n">0{i}</span><h3>{html.escape(t)}</h3><p>{inline(cap(d))}</p></li>' for i, (t, d) in enumerate(switches, 1)
-    )
     refused_html = "".join(f"<li>{note(t, d)}</li>" for t, d in refused if t in ("Folders", "Files anywhere", "Extensions"))
     step_html = "".join(f'<li id="{sid}"><div><h3>{html.escape(t)}</h3>{h}</div></li>' for sid, t, h, _ in steps)
     faq_html = "".join(f"<div><h3>{inline(q)}</h3><p>{inline(faq_answer(a))}</p></div>" for q, a in FAQ)
@@ -902,7 +864,7 @@ def landing(readme: str, ver: str, today: str) -> str:
 <section class="band alt" id="inside" aria-labelledby="inside-h">
 <div class="wrap">
 <span class="run"><b>001</b> / What's inside</span>
-<h2 id="inside-h">One Swift package, six ways in.</h2>
+<h2 id="inside-h">One Swift package, four ways in.</h2>
 <p class="intro">Every surface runs the same model on the same Mac. Pick the one that fits where you already work.</p>
 <ul class="cards three">{"".join(cards)}</ul>
 </div>
@@ -982,47 +944,26 @@ def landing(readme: str, ver: str, today: str) -> str:
 <p class="intro">{inline(cap(recipes_txt))}</p>
 <div class="toolbar" role="group" aria-label="Recipe category"><span class="lbl">Show</span>{cat_chips}</div>
 <ul class="recipes">{"".join(recipe_lis)}</ul>
-<blockquote class="note"><p>{len(gh_recipes(readme))} more recipes read GitHub themselves when the GitHub integration is on. The <a href="reference/#gh-recipes">reference</a> lists them.</p></blockquote>
 </div>
 </section>
 
 <section class="band alt" id="app" aria-labelledby="app-h">
 <div class="wrap">
-<span class="run"><b>009</b> / The app and its terminal</span>
-<h2 id="app-h">A workbench, with a real shell under every pane.</h2>
+<span class="run"><b>009</b> / The app</span>
+<h2 id="app-h">A workbench for a small, fast model.</h2>
 <ol class="notes">{app_notes}</ol>
-<div class="split even">
-<div><p>{inline(term_intro)}</p></div>
-<div>{stack_table(shortcuts, "Terminal shortcuts")}</div>
-</div>
 </div>
 </section>
 
-<section class="band" id="integrations" aria-labelledby="integrations-h">
+<section class="band" id="privacy" aria-labelledby="privacy-h">
 <div class="wrap">
-<span class="run"><b>010</b> / Integrations</span>
-<h2 id="integrations-h">Outside services, each off until you say so.</h2>
-<p class="intro">{inline(integ_intro)}</p>
-<ul class="cards three">{switch_cards}</ul>
-<h3 class="sub">GitHub</h3>
-<p class="intro">{inline(gh_intro)}</p>
-{stack_table(gh_rows)}
-<p class="what">{inline(honest)}</p>
-<h3 class="sub">Jev</h3>
-<p class="intro">{inline(jev_intro)}</p>
-{stack_table(jev_rows)}
-</div>
-</section>
-
-<section class="band alt" id="privacy" aria-labelledby="privacy-h">
-<div class="wrap">
-<span class="run"><b>011</b> / Security and privacy</span>
+<span class="run"><b>010</b> / Security and privacy</span>
 <h2 id="privacy-h">What leaves your Mac: nothing, until you flip a switch.</h2>
-<p class="intro">Prompts to the on-device model never leave. Six features use the network, and each one starts off. Try the switches.</p>
+<p class="intro">Prompts to the on-device model never leave. Two features use the network, and each one starts off. Try the switches.</p>
 {board}
 <details class="opt"><summary>The same list as a table</summary><div>{stack_table(sec_rows)}</div></details>
-<h3 class="sub">Files the model and Claude can't read</h3>
-<p class="intro">{inline(files_par.replace("**Files the model and Claude can't read.** ", ""))}</p>
+<h3 class="sub">Files the model and MCP clients can't read</h3>
+<p class="intro">{inline(files_par.replace("**Files the model and MCP clients can't read.** ", ""))}</p>
 <ul class="ul">{refused_html}</ul>
 <ol class="notes">
 <li>{inline(fetch_par)}</li>
@@ -1032,27 +973,27 @@ def landing(readme: str, ver: str, today: str) -> str:
 </div>
 </section>
 
-<section class="band" id="macos27" aria-labelledby="macos27-h">
+<section class="band alt" id="macos27" aria-labelledby="macos27-h">
 <div class="wrap">
-<span class="run"><b>012</b> / macOS 27 and AFM 3</span>
+<span class="run"><b>011</b> / macOS 27 and AFM 3</span>
 <h2 id="macos27-h">Built for Apple's third-generation model.</h2>
 <p class="intro">{inline(m27_intro)}</p>
 <ol class="notes">{m27_notes}</ol>
 </div>
 </section>
 
-<section class="band alt" id="install" aria-labelledby="install-h">
+<section class="band" id="install" aria-labelledby="install-h">
 <div class="wrap">
-<span class="run"><b>013</b> / Install</span>
+<span class="run"><b>012</b> / Install</span>
 <h2 id="install-h">From source, with the Command Line Tools alone.</h2>
 <ul class="ul">{"".join(f"<li>{inline(r)}</li>" for r in reqs)}</ul>
 <ol class="steps">{step_html}</ol>
 </div>
 </section>
 
-<section class="band" id="faq" aria-labelledby="faq-h">
+<section class="band alt" id="faq" aria-labelledby="faq-h">
 <div class="wrap">
-<span class="run"><b>014</b> / FAQ</span>
+<span class="run"><b>013</b> / FAQ</span>
 <h2 id="faq-h">Questions, answered from the README.</h2>
 <div class="faq">{faq_html}</div>
 <h3 class="sub" id="troubleshooting">Troubleshooting</h3>
@@ -1076,15 +1017,9 @@ def ref_rows(readme: str) -> list[dict]:
         out.append({"kind": "recipe", "group": "recipes", "name": r["id"], "title": r["title"], "category": r["category"],
                     "description": r["summary"], "params": params, "long_input": LONG.get(r["long_input"], ""),
                     "output": "JSON" if r["json"] else "text", "use": f"afm run {r['id']}"})
-    for g in gh_recipes(readme):
-        out.append({"kind": "recipe", "group": "gh-recipes", "name": g["id"], "title": g["id"], "category": "GitHub",
-                    "description": plain(g["reads"]), "use": g["example"]})
     for t in MCP:
         out.append({"kind": "mcp", "group": "mcp", "name": t["name"], "title": t["title"], "description": plain(t["description"]),
                     "required": ", ".join(t["required"]), "text_or_path": t["text_or_path"]})
-    for t in integration_tools(readme):
-        out.append({"kind": "mcp", "group": "integration-tools", "name": t["name"], "title": t["integration"],
-                    "description": plain(t["description"]), "use": t["cli"]})
     for c in CLI:
         out.append({"kind": "cli", "group": "cli", "name": c["command"], "description": c["description"]})
     for r in ROUTES:
@@ -1104,9 +1039,7 @@ MODEL_TEXT = {
 
 GROUPS = [
     ("recipes", "Built-in recipes", "afm run ID, the app, afm_run_recipe and POST /afm/recipes/{id}"),
-    ("gh-recipes", "GitHub recipes", "read GitHub themselves while the GitHub integration is on"),
-    ("mcp", "MCP tools", "afm mcp, registered with Claude Code and Claude Desktop"),
-    ("integration-tools", "Integration tools for Claude", "appear in afm mcp when an integration's Tools for Claude switch is on"),
+    ("mcp", "MCP tools", "afm mcp, for Claude Code, Claude Desktop and other MCP clients"),
     ("cli", "CLI commands", "afm --help"),
     ("api", "API routes", "afm serve, on 127.0.0.1:11535"),
     ("models", "API models", "the model field in a chat completion"),
@@ -1179,7 +1112,7 @@ def reference_page(readme: str, ver: str, css: str, today: str) -> str:
 <main id="main">
 <section class="hero slim" aria-labelledby="top-h">
 <div class="wrap">
-<span class="run"><b>015</b> / <a href="../">{NAME}</a> / reference</span>
+<span class="run"><b>014</b> / <a href="../">{NAME}</a> / reference</span>
 <h1 id="top-h">Every recipe, tool, command and route.</h1>
 <p class="lede">{len(rows)} entries, generated from the Swift sources and the README on every push, so this list matches the code you'd build. Search, or filter by kind.</p>
 <ul class="areaidx">{"".join(idx)}</ul>
@@ -1188,7 +1121,7 @@ def reference_page(readme: str, ver: str, css: str, today: str) -> str:
 <div class="wrap">
 <div class="filters" role="search">
 <label class="sr" for="q">Search the reference</label>
-<input id="q" type="search" placeholder="Search: summarize, json, github, token…" autocomplete="off" spellcheck="false">
+<input id="q" type="search" placeholder="Search: summarize, json, translate, token…" autocomplete="off" spellcheck="false">
 <div class="kinds" role="group" aria-label="Kind">{chips}</div>
 <p class="count" aria-live="polite">{len(rows)} entries</p>
 </div>
@@ -1202,7 +1135,7 @@ def reference_page(readme: str, ver: str, css: str, today: str) -> str:
 # --- Text files for answer engines --------------------------------------------------------------
 
 DOCS = [
-    ("README", "README.md", "install, the app, the CLI, Claude, integrations, the API, security and privacy"),
+    ("README", "README.md", "install, the app, the CLI, the MCP server, the API, security and privacy"),
     ("Roadmap", "ROADMAP.md", "what's next"),
     ("Security policy", "SECURITY.md", "reporting a problem"),
 ]
@@ -1212,7 +1145,7 @@ def llms_txt(readme: str) -> str:
     bold, rest = opener(readme)
     lines = [f"# {NAME}", "", f"> {bold} {plain(rest)}", "", plain(para(readme, "The model is the roughly")), "",
              f"Made by ry-ops: {BRAND_URL}", "", "## Site", "",
-             f"- [Landing page]({SITE}): surfaces, Claude over MCP, structured output, long messages, speed, the CLI, the local API, recipes, integrations, privacy, install, FAQ",
+             f"- [Landing page]({SITE}): surfaces, Claude over MCP, structured output, long messages, speed, the CLI, the local API, recipes, privacy, install, FAQ",
              f"- [Reference]({SITE}reference/): every recipe, MCP tool, CLI command, API route and environment variable, searchable",
              f"- [reference.json]({SITE}reference.json): the same, as JSON",
              f"- [llms-full.txt]({SITE}llms-full.txt): the whole site as text", "", "## Docs", ""]  # fmt: skip
