@@ -18,16 +18,20 @@ final class AppState {
     private var savedSettings = AFMSettings()
     var chatModels: [String: ChatViewModel] = [:]
     let server = ServerController()
+    #if !APP_STORE
     let updates = UpdateState()
+    #endif
 
     init() {
         savedSettings = settings
         reloadSessions()
         reloadRecipes()
         if let first = sessions.first { pane = .chat(first.id) }
-        Task.detached { CLILocator.linkIfInstalled() }
         Task { await watch() }
+        #if !APP_STORE
+        Task.detached { CLILocator.linkIfInstalled() }
         updates.startBackgroundChecks { [weak self] in self?.settings.checkForUpdates == true }
+        #endif
     }
 
     /// Picks up chats created by the CLI or the MCP server, settings changed by the CLI, and model status changes.

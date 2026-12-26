@@ -15,7 +15,7 @@ Known problems to fix, ahead of the features below. Each one says what's wrong, 
 **Fix.** Replace the standard item with `CommandGroup(replacing: .help)` in `Sources/AFMStudio/App.swift`. Don't build a Help Book, since those are hard to maintain and nothing else in the app needs one. The new Help menu should have:
 
 - **AFM Studio Help**, which opens the README on GitHub, at the release tag the app was built from.
-- **Command-Line Reference**, which opens the CLI section of the README. It could show `afm help` in the terminal pane instead.
+- **Command-Line Reference**, which opens the CLI section of the README.
 - **Release Notes**, which opens the GitHub release for the installed version.
 - **Report an Issue…**, which opens a new GitHub issue with the app version and macOS version filled in.
 
@@ -192,6 +192,10 @@ Next steps, run twice, named a roadmap item in every issue both times, and inclu
 Version 0.3.0 removed everything that wasn't Apple's on-device model: the Claude client and API key, the GitHub and Jev integrations, the recipes that read GitHub, and the built-in terminal with SwiftTerm. Most of the GitHub work had gone into fitting other services' data into a 4K context, which larger models with `gh` already do better. The code is in git history up to 0.2.5. Some fixes above mention those features.
 
 What stays is what the model is good at, reachable from the app, the `afm` command, MCP and an OpenAI-compatible API. New work goes into Apple's own frameworks, starting with macOS 27 below.
+
+## Mac App Store edition
+
+A sandboxed edition of the app is planned, while the full version with `afm` and MCP stays free here. [docs/APP-STORE.md](docs/APP-STORE.md) lists the differences and what's left to do.
 
 ## 1. macOS 27 and AFM 3
 

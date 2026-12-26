@@ -27,7 +27,7 @@ public enum NetGuard {
 
     static func blocked(_ host: String) -> AFMError {
         AFMError(code: "private_address", message: "\(host) is a local or private address, so fetch_url won't open it.",
-                 suggestion: "Set AFM_FETCH_ALLOW_PRIVATE=1 to allow local network fetches.")
+                 suggestion: Edition.isAppStore ? nil : "Set AFM_FETCH_ALLOW_PRIVATE=1 to allow local network fetches.")
     }
 
     /// Every address the host resolves to, as raw bytes (4 for IPv4, 16 for IPv6).

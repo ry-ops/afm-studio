@@ -1,3 +1,4 @@
+#if !APP_STORE   // the App Store updates its own edition
 import Foundation
 
 /// A version number like 0.1.0 or v1.2.0-beta.1. Pre-releases sort before their release.
@@ -157,3 +158,4 @@ public enum Updates {
         return "Download \(r.appZip?.name ?? "the app") from \(r.url), unzip it and move AFM Studio to Applications."
     }
 }
+#endif

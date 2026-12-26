@@ -1,3 +1,4 @@
+#if !APP_STORE   // the App Store updates its own edition
 import SwiftUI
 import AFMKit
 
@@ -144,3 +145,4 @@ struct UpdateSettings: View {
         }
     }
 }
+#endif

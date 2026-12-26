@@ -43,7 +43,7 @@ public struct AFMError: LocalizedError, Sendable, Equatable {
             case .unsupportedGenerationGuide:
                 return AFMError(code: "unsupported_guide", message: "The schema uses a constraint the model can't follow.", suggestion: desc)
             case .unsupportedLanguageOrLocale:
-                return AFMError(code: "unsupported_language", message: "That language or locale isn't supported.", suggestion: "Run `afm status` to see supported languages.")
+                return AFMError(code: "unsupported_language", message: "That language or locale isn't supported.", suggestion: Edition.isAppStore ? "The Model pane lists the supported languages." : "Run `afm status` to see supported languages.")
             case .rateLimited(let r):
                 let wait = r.resetDate.map { d in "Retry after \(d.formatted(date: .omitted, time: .standard))." } ?? "Wait a moment and retry."
                 return AFMError(code: "rate_limited", message: "The system rate-limited the request.", suggestion: wait + " Background processes are limited more strictly.")
