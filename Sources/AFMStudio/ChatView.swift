@@ -212,7 +212,7 @@ struct ChatView: View {
                 Menu {
                     Button("Copy as Markdown", systemImage: "doc.on.doc") { Pasteboard.copy(vm.engine.markdownExport()) }
                     Button("Export Markdown…", systemImage: "square.and.arrow.up") {
-                        FileLoader.save(vm.engine.markdownExport(), name: "\(vm.title).md", type: .plainText)
+                        FileLoader.save(vm.engine.markdownExport(), name: "\(vm.title).md")
                     }
                     Divider()
                     Button("Summarize older turns now", systemImage: "arrow.down.right.and.arrow.up.left") { vm.compact() }
