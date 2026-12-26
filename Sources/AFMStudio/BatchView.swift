@@ -57,9 +57,9 @@ struct BatchView: View {
                     Button("Stop", systemImage: "stop.fill") { task?.cancel() }
                 } else {
                     Menu("Export", systemImage: "square.and.arrow.up") {
-                        Button("JSON Lines…") { FileLoader.save(jsonl, name: "batch-\(recipeID).jsonl", type: .json) }
-                        Button("CSV…") { FileLoader.save(csv, name: "batch-\(recipeID).csv", type: .commaSeparatedText) }
-                        Button("Markdown…") { FileLoader.save(markdown, name: "batch-\(recipeID).md", type: .plainText) }
+                        Button("JSON Lines…") { FileLoader.save(jsonl, name: "batch-\(recipeID).jsonl") }
+                        Button("CSV…") { FileLoader.save(csv, name: "batch-\(recipeID).csv") }
+                        Button("Markdown…") { FileLoader.save(markdown, name: "batch-\(recipeID).md") }
                     }
                     .fixedSize()
                     .disabled(doneCount == 0)

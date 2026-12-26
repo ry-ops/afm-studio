@@ -49,7 +49,9 @@ struct MarkdownText: View {
     }
 
     func attributed(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        // The inline-only parser leaves list markers as typed, so draw them as bullets.
+        let s = s.replacing(#/(?m)^([ \t]*)[-*+][ \t]+/#) { "\($0.output.1)• " }
+        return (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
     }
 }
 
@@ -265,11 +267,13 @@ enum FileLoader {
         return p.urls
     }
 
-    @MainActor static func save(_ text: String, name: String, type: UTType = .plainText) {
+    /// The file type comes from the name's extension: given another type, the panel adds that type's extension too.
+    @MainActor static func save(_ text: String, name: String) {
         let p = NSSavePanel()
         p.nameFieldStringValue = name
-        p.allowedContentTypes = [type]
-        if p.runModal() == .OK, let u = p.url { try? text.write(to: u, atomically: true, encoding: .utf8) }
+        p.allowedContentTypes = [UTType(filenameExtension: URL(fileURLWithPath: name).pathExtension) ?? .plainText]
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try text.write(to: u, atomically: true, encoding: .utf8) } catch { NSAlert(error: error).runModal() }
     }
 }
 

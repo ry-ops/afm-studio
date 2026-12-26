@@ -34,8 +34,10 @@ The script sets `AFM_APP_STORE=1`, which defines `APP_STORE` for every target. U
 - [x] Register the bundle ID and create the app record
 - [x] Create the distribution certificates and the store provisioning profile
 - [x] Add packaging to the script and validate with Apple's tools
-- [ ] Choose the first store version number; the store record says 1.0 and the app says 0.3.0
+- [x] Choose the first store version number: 1.0.0, for both editions
 - [ ] Upload a build
-- [ ] Take store screenshots
-- [ ] Test every pane by hand in the sandbox, including file pickers, drag and drop, and exports
+- [x] Take store screenshots, in [app-store](app-store)
+- [x] Test the file and folder pickers, batch, exports, pictures, Fetch web page and the local API in the sandbox
+- [ ] Test drag and drop and Paste Image by hand in the sandbox
+- [ ] Review the [listing draft](app-store/listing.md)
 - [ ] Fill in the store listing, the privacy answers and the [privacy policy](../PRIVACY.md) link, then submit
