@@ -59,7 +59,7 @@ struct CLIAPIView: View {
                     HStack {
                         TextField("Port", text: $port).frame(width: 80).textFieldStyle(.roundedBorder)
                         SecureField("Bearer token (optional)", text: $token).frame(width: 220).textFieldStyle(.roundedBorder)
-                        Toggle("Running", isOn: Binding(get: { app.server.running }, set: { on in
+                        Toggle("Run server", isOn: Binding(get: { app.server.running }, set: { on in
                             if on { app.server.start(port: Int(port) ?? 11535, token: token.isEmpty ? nil : token) } else { app.server.stop() }
                         }))
                         .toggleStyle(.switch)

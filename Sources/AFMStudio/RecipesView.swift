@@ -182,7 +182,7 @@ struct RecipeRunView: View {
                     Spacer()
                     CopyButton(text: output)
                     Button("Save…", systemImage: "square.and.arrow.down") {
-                        FileLoader.save(output, name: "\(recipe.id).\(recipe.isStructured ? "json" : "md")", type: recipe.isStructured ? .json : .plainText)
+                        FileLoader.save(output, name: "\(recipe.id).\(recipe.isStructured ? "json" : "md")")
                     }
                     .buttonStyle(.borderless).disabled(output.isEmpty)
                 }
