@@ -45,6 +45,25 @@ macOS 27 or later, on a Mac with Apple silicon that supports Apple Intelligence,
 
 AFM Studio needs Apple Intelligence turned on (System Settings > Apple Intelligence & Siri). Without it, the app explains what to do and offers a button to open System Settings. There's no account or sign-in.
 
-The network server permission is for the optional local API, which listens only on 127.0.0.1 and is off until the user turns it on in the API pane. The network client permission is for the optional Fetch web page tool in chat, which is also off by default.
+NETWORK SERVER ENTITLEMENT (com.apple.security.network.server)
+This is needed for the local API, a user-facing feature. When the user turns it on, the app runs an HTTP server (using NWListener from Network.framework) that accepts incoming connections from other apps on the same Mac, such as editors and scripts, so they can use Apple's on-device model. Without the entitlement, the sandbox blocks this feature.
+
+The server is off by default, so it isn't visible until it's turned on. It listens only on 127.0.0.1 and can't be reached from other devices.
+
+To see it working:
+1. Open AFM Studio and choose Go > API (Command-9).
+2. Turn on "Run server". The address http://127.0.0.1:11535/v1 appears next to the switch.
+3. In Terminal, run: curl http://127.0.0.1:11535/health
+4. The app returns a JSON response. This step works even if Apple Intelligence is off.
+5. To get a response from the model, with Apple Intelligence on, copy the curl example shown in the API pane and run it in Terminal.
+
+NETWORK CLIENT ENTITLEMENT (com.apple.security.network.client)
+This is for the optional Fetch web page tool in chat, which is also off by default.
 
 "AFM Studio" is an independent app and isn't made by Apple.
+
+## App Sandbox Information
+
+Usage information for `com.apple.security.network.server`:
+
+Used by the local API. When the user turns on "Run server" in the API pane (Go > API), the app listens for incoming HTTP connections on 127.0.0.1, port 11535 by default, so other apps on the same Mac can use Apple's on-device model. Off by default. Not reachable from other devices. To test: turn on "Run server", then run in Terminal: curl http://127.0.0.1:11535/health
