@@ -517,7 +517,115 @@ await suite("Settings") {
     check(try JSONDecoder().decode(Recipe.self, from: Data(recipe.utf8)).needsInput, "a 0.2 recipe that read GitHub now takes text")
 }
 
+/// The red, green and blue of one pixel, counted from the top left.
+func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [Int] {
+    var p = [UInt8](repeating: 0, count: 4)
+    let ctx = CGContext(data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+    return p.prefix(3).map(Int.init)
+}
+
+/// A blue photo with a red item, in the same place `mask` says.
+func itemPhoto(_ width: Int, _ height: Int, item: CGRect) -> CGImage {
+    let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.setFillColor(red: 0.1, green: 0.2, blue: 0.8, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.setFillColor(red: 0.8, green: 0.2, blue: 0.1, alpha: 1); ctx.fill(item)
+    return ctx.makeImage()!
+}
+
+func maskOf(_ width: Int, _ height: Int, x: Range<Int>, y: Range<Int>) -> PhotoMask {
+    PhotoMask(width: width, height: height, pixels: (0..<width * height).map { x.contains($0 % width) && y.contains($0 / width) ? 255 : 0 })!
+}
+
+func turned(_ image: CGImage, quarters: Int) -> CGImage {
+    let w = image.width, h = image.height, flat = quarters % 2 == 0
+    let ctx = CGContext(data: nil, width: flat ? w : h, height: flat ? h : w, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.translateBy(x: CGFloat(ctx.width) / 2, y: CGFloat(ctx.height) / 2)
+    ctx.rotate(by: CGFloat(quarters) * .pi / 2)
+    ctx.draw(image, in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+    return ctx.makeImage()!
+}
+
+await suite("Private codes") {
+    func kinds(_ texts: String...) -> [PrivateCode.Kind] {
+        PrivateCodes.match(texts.enumerated().map { PrivateCodes.Line($1, CGRect(x: 0.1, y: 0.8 - 0.3 * Double($0), width: 0.4, height: 0.04)) }).map(\.kind)
+    }
+    check(kinds("Serial No. ABC1234XYZ") == [.serial] && kinds("S/N: 99881") == [.serial] && kinds("Service Tag 7XK22") == [.serial], "labeled serial numbers")
+    check(kinds("Product Key: AB1CD-EF2GH-IJ3KL-MN4OP-QR5ST") == [.productKey] && kinds("AB1CD · EF2GH · IJ3KL · MN4OP") == [.productKey], "product keys, with or without the label")
+    check(kinds("Product No K1234", "MADE IN MEXICO", "INPUT 19.5V 3.33A", "HP ProDesk", "snack 12", "Aerial view 3").isEmpty, "ordinary label text is left alone")
+    let label = PrivateCodes.Line("Serial No.", CGRect(x: 0.1, y: 0.5, width: 0.2, height: 0.04))
+    let beside = PrivateCodes.Line("ABC1234", CGRect(x: 0.4, y: 0.5, width: 0.2, height: 0.04))
+    let under = PrivateCodes.Line("ABC1234", CGRect(x: 0.1, y: 0.45, width: 0.2, height: 0.04))
+    let far = PrivateCodes.Line("Model 5", CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.04))
+    check(PrivateCodes.match([label, far, beside]).map(\.box) == [label.box, beside.box], "a value beside its label")
+    check(PrivateCodes.match([label, far, under]).map(\.box) == [label.box, under.box], "a value under its label")
+    check(PrivateCodes.match([label, far]).count == 1, "a value far from the label isn't taken")
+
+    // The text is at the top left of an upright picture, and moves as the picture turns.
+    let upright = try ImageInput(data: picture("Serial No. ABC1234XYZ", width: 800, height: 600), name: "label.png").cgImage
+    for (quarters, place) in [CGPoint(x: 0.17, y: 0.945), CGPoint(x: 0.055, y: 0.17), CGPoint(x: 0.83, y: 0.055), CGPoint(x: 0.945, y: 0.83)].enumerated() {
+        let codes = try PrivateCodes.find(in: turned(upright, quarters: quarters))
+        check(codes.contains { $0.kind == .serial && $0.box.insetBy(dx: -0.02, dy: -0.02).contains(place) }, "a serial number turned \(quarters * 90)°, found \(codes.map(\.box))")
+    }
+}
+
+await suite("Listing photos") {
+    let mask = maskOf(200, 100, x: 60..<100, y: 20..<80)
+    check(mask.bounds.map { abs($0.minX - 0.3) < 0.001 && abs($0.minY - 0.2) < 0.001 && abs($0.width - 0.2) < 0.001 && abs($0.height - 0.6) < 0.001 } == true, "the item's bounds")
+    check(!mask.isCutOff && maskOf(200, 100, x: 60..<200, y: 20..<80).isCutOff && maskOf(200, 100, x: 60..<100, y: 0..<80).isCutOff, "an item that runs off the photo")
+    check(maskOf(200, 100, x: 0..<0, y: 0..<0).bounds == nil, "an empty mask has no bounds")
+
+    // The mask is smaller than the photo, as it is when saving at full size.
+    let photo = itemPhoto(2000, 1000, item: CGRect(x: 600, y: 200, width: 400, height: 600))
+    var edit = PhotoEdit()
+    edit.improveLight = false
+    let cut = try ListingPhotos.render(photo, mask: mask, edit: edit)
+    check(cut.width == cut.height && abs(cut.width - 672) <= 2, "a cutout is square with a margin, got \(cut.width) × \(cut.height)")
+    check(pixel(cut, 3, 3).allSatisfy { $0 > 250 } && pixel(cut, cut.width - 4, cut.height - 4).allSatisfy { $0 > 250 }, "the background is white")
+    let middle = pixel(cut, cut.width / 2, cut.height / 2)
+    check(abs(middle[0] - 204) < 4 && abs(middle[2] - 26) < 4, "the item keeps its color, got \(middle)")
+
+    edit.warmth = -1
+    check(pixel(try ListingPhotos.render(photo, mask: mask, edit: edit), 336, 336)[0] < middle[0] - 10, "cooler has less red")
+    edit = PhotoEdit()
+    edit.showsFlaw = true
+    edit.warmth = 1
+    let flaw = try ListingPhotos.render(photo, mask: mask, edit: edit)
+    check(flaw.width == 1600 && flaw.height == 800, "a large photo is scaled down, got \(flaw.width) × \(flaw.height)")
+    let corner = pixel(flaw, 10, 10)
+    check(abs(corner[0] - 26) < 4 && abs(corner[2] - 204) < 4, "a flaw photo keeps its background and color, got \(corner)")
+    edit.covers = [CGRect(x: 0, y: 0.8, width: 0.1, height: 0.2)]   // the top left
+    let covered = try ListingPhotos.render(photo, mask: mask, edit: edit)
+    check(Set(pixel(covered, 10, 10)).count == 1 && pixel(covered, 10, 780)[2] > 190, "a covered area is solid gray, even in a flaw photo, and nothing else is")
+    let small = try ListingPhotos.render(itemPhoto(300, 200, item: .zero), mask: nil, edit: PhotoEdit())
+    check(small.width == 300 && small.height == 200, "a small photo isn't enlarged, and no mask means no cutout")
+
+    // A photo with a place in it.
+    let tagged = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(tagged, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, photo, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 41.5, kCGImagePropertyGPSLatitudeRef: "N"]] as CFDictionary)
+    CGImageDestinationFinalize(dest)
+    func hasPlace(_ d: Data) -> Bool {
+        (CGImageSourceCopyPropertiesAtIndex(CGImageSourceCreateWithData(d as CFData, nil)!, 0, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
+    }
+    let clean = try ListingPhotos.jpeg(ListingPhotos.render(ListingPhotos.decode(tagged as Data, name: "a.jpg"), mask: nil, edit: PhotoEdit()))!
+    check(hasPlace(tagged as Data) && !hasPlace(clean), "a saved photo doesn't say where it was taken")
+
+    let first = try ListingPhotos.newFolder(named: "HP/ProDesk", in: home), second = try ListingPhotos.newFolder(named: "HP/ProDesk", in: home)
+    check(first.lastPathComponent == "HP-ProDesk" && second.lastPathComponent == "HP-ProDesk 2", "a folder is never reused")
+    check(try ListingPhotos.newFolder(named: "..", in: home).lastPathComponent == "Listing photos", "a name can't leave the folder")
+    check(ListingPhotos.fileName(0) == "01.jpg" && ListingPhotos.fileName(23) == "24.jpg", "photos are numbered in order")
+}
+
 if !CommandLine.arguments.contains("--offline") {
+    await suite("Live cutout") {
+        // A dark box on a light surface.
+        let ctx = CGContext(data: nil, width: 1200, height: 900, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(red: 0.9, green: 0.9, blue: 0.88, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 900))
+        ctx.setFillColor(red: 0.15, green: 0.15, blue: 0.17, alpha: 1); ctx.fill(CGRect(x: 350, y: 250, width: 500, height: 400))
+        let box = try ListingPhotos.mask(of: ctx.makeImage()!)?.bounds
+        check(box.map { abs($0.midX - 0.5) < 0.05 && abs($0.width - 0.417) < 0.08 } == true, "the item is found, got \(String(describing: box))")
+    }
     if SystemLanguageModel.default.isAvailable {
         await suite("Live model") {
             let r = try await RecipeRunner.run(RecipeBook.shared.find("sentiment")!, input: "I absolutely love this, best purchase all year.")

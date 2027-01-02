@@ -5,6 +5,7 @@ AFM Studio comes in two editions, built from the same code.
 | | GitHub (free) | Mac App Store (planned) |
 | --- | --- | --- |
 | Chat, images, recipes, structured output, batch, compare, history | Yes | Yes |
+| Sell an Item | Yes | Yes |
 | Local OpenAI-compatible API | Yes | Yes |
 | `afm` command and MCP server | Yes | No |
 | Read file and List folder tools | Yes | No |

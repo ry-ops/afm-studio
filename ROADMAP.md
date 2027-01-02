@@ -193,6 +193,17 @@ Version 0.3.0 removed everything that wasn't Apple's on-device model: the Claude
 
 What stays is what the model is good at, reachable from the app, the `afm` command, MCP and an OpenAI-compatible API. New work goes into Apple's own frameworks, starting with macOS 27 below.
 
+## Sell an Item
+
+A guided skill that turns an item and its photos into a listing for eBay, and later for other stores. Nothing it does leaves the Mac, and it never hides a flaw.
+
+- **Photo cleanup.** Done: cutout, light, color, private codes covered, location removed, numbered files.
+- **Listing text.** Ask about the item, suggest details read from the photos, then write the title, item specifics, condition note and description from confirmed facts only.
+- **Listing folder.** Save the text beside the photos, ready to paste.
+- **Promo video.** A short MP4 that pans and zooms over the photos.
+- **3D model.** Object Capture from a separate set of overlapping photos, with a spinning video made from it.
+- **Other stores.** Presets for their photo and title limits.
+
 ## Mac App Store edition
 
 A sandboxed edition of the app is planned, while the full version with `afm` and MCP stays free here. [docs/APP-STORE.md](docs/APP-STORE.md) lists the differences and what's left to do.
