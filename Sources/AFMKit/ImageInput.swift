@@ -25,6 +25,13 @@ public struct ImageInput: @unchecked Sendable {   // CGImage is immutable
     public static let defaultPrompt = "Describe this image."
 
     public init(data: Data, name: String, id: UUID = UUID()) throws {
+        self.id = id
+        self.name = name
+        cgImage = try Self.decode(data, name: name, maxSide: Self.maxSide)
+    }
+
+    /// Redraws a picture upright on white in sRGB, at most `maxSide` pixels on its longest side and never enlarged.
+    static func decode(_ data: Data, name: String, maxSide: Int) throws -> CGImage {
         let bad = AFMError(code: "bad_image", message: "\(name) isn't an image AFM Studio can read.", suggestion: "Use a PNG, JPEG, HEIC, GIF, TIFF or WebP file.")
         guard data.count <= Self.maxBytes else { throw AFMError(code: "too_large", message: "\(name) is larger than 50 MB.") }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -33,7 +40,7 @@ public struct ImageInput: @unchecked Sendable {   // CGImage is immutable
         guard w <= Self.maxPixels / h else { throw AFMError(code: "too_large", message: "\(name) has too many pixels (\(w) × \(h)).") }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: min(max(w, h), Self.maxSide),
+            kCGImageSourceThumbnailMaxPixelSize: min(max(w, h), maxSide),
         ]
         guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -45,19 +52,21 @@ public struct ImageInput: @unchecked Sendable {   // CGImage is immutable
         ctx.fill(frame)
         ctx.draw(decoded, in: frame)
         guard let flat = ctx.makeImage() else { throw bad }
-        self.id = id
-        self.name = name
-        cgImage = flat
+        return flat
     }
 
     /// A file the person chose. Paths that come from a model or an MCP client go through `load(paths:)`.
     public init(file: URL) throws {
+        try self.init(data: Self.contents(of: file), name: file.lastPathComponent)
+    }
+
+    static func contents(of file: URL) throws -> Data {
         let name = file.lastPathComponent
         let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard values?.isRegularFile == true else { throw AFMError(code: "not_found", message: "Can't read \(name).") }
         guard (values?.fileSize ?? 0) <= Self.maxBytes else { throw AFMError(code: "too_large", message: "\(name) is larger than 50 MB.") }
         guard let data = try? Data(contentsOf: file) else { throw AFMError(code: "not_found", message: "Can't read \(name).") }
-        try self.init(data: data, name: name)
+        return data
     }
 
     /// Loads files under the same folder limits as `path` in the MCP tools.

@@ -19,11 +19,12 @@ struct RootView: View {
     }
 
     @ViewBuilder private var paneContent: some View {
-        if !app.status.available, app.pane != .model, app.pane != .cliAPI {
+        if !app.status.available, app.pane != .model, app.pane != .cliAPI, app.pane != .sell {
             UnavailableView(status: app.status)
         } else {
             switch app.pane {
             case .chat(let id): ChatView(vm: app.chatModel(id)).id(id)
+            case .sell: SellView()
             case .recipes: RecipesView()
             case .structured: StructuredView()
             case .batch: BatchView()
@@ -68,6 +69,9 @@ struct Sidebar: View {
                     Button { app.newChat() } label: { Image(systemName: "square.and.pencil") }
                         .buttonStyle(.borderless).help("New chat (⌘N)")
                 }
+            }
+            Section("Skills") {
+                Label("Sell an Item", systemImage: "tag").tag(Pane.sell)
             }
             Section("Workbench") {
                 Label("Recipes", systemImage: "wand.and.stars").tag(Pane.recipes)

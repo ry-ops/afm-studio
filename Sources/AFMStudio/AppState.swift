@@ -4,7 +4,7 @@ import AFMServer
 
 enum Pane: Hashable {
     case chat(String)
-    case recipes, structured, batch, compare, tokens, bench, history, model, cliAPI
+    case sell, recipes, structured, batch, compare, tokens, bench, history, model, cliAPI
 }
 
 @Observable @MainActor
@@ -18,6 +18,7 @@ final class AppState {
     private var savedSettings = AFMSettings()
     var chatModels: [String: ChatViewModel] = [:]
     let server = ServerController()
+    let sell = SellModel()
     #if !APP_STORE
     let updates = UpdateState()
     #endif
